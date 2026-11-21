@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- The commander tax is now on each player's panel instead of the player menu: next to the commander name there is a "Tassa" box showing the extra cost for the next cast (+0, +2, +4…). Tap it every time you cast the commander from the command zone; hold it to remove a cast marked by mistake. With partners there is one box per commander, labelled with its name. The player menu explains where the tax went.
+
 ## v0.4.0 — 2026-11-21
 
 ### Added
