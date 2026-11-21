@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- The + and − buttons on the life counter are easier to see: they now sit on a round dark badge with a white sign, readable on every player color and on bright commander art.
+
 ## v0.4.0 — 2026-11-21
 
 ### Added
