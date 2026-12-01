@@ -344,6 +344,12 @@ function clean(v, k, numMap){
   if(k==='format') return Object.hasOwn(FORMATS,v) ? v : 'ffa';
   return v;
 }
+/* shape of the shared entities (after clean()): used by migrate() and by the shared save */
+function normPlayer(p){ p.color ||= COLORS[7];
+  p.decks = objs(p.decks).filter(d=>d.id); p.decks.forEach(d=>{ d.commanders = objs(d.commanders); }); }
+function normGroup(g){ g.members = arr(g.members); }
+function normGame(g){ g.seats = objs(g.seats);
+  g.seats.forEach(x=>{ x.commanders = arr(x.commanders).filter(c=>typeof c==='string'); x.infamate = objs(x.infamate); }); }
 function migrate(s){
   if(!s || typeof s!=='object' || Array.isArray(s)) throw new Error('invalid data');
   s = clean(s);
@@ -353,14 +359,9 @@ function migrate(s){
   delete settings.rotate;
   s.settings = {...DEFAULT_SETTINGS, ...settings};
   for(const k of ['life1v1','ffaLife','hgLife','cmdLethal']) if(!(s.settings[k]>0)) s.settings[k]=DEFAULT_SETTINGS[k];
-  s.players = objs(s.players).filter(p=>p.id);
-  s.players.forEach(p=>{ p.color ||= COLORS[7];
-    p.decks = objs(p.decks).filter(d=>d.id); p.decks.forEach(d=>{ d.commanders = objs(d.commanders); }); });
-  s.groups = objs(s.groups).filter(g=>g.id);
-  s.groups.forEach(g=>{ g.members = arr(g.members); });
-  s.games = objs(s.games).filter(g=>g.id);
-  s.games.forEach(g=>{ g.seats = objs(g.seats);
-    g.seats.forEach(x=>{ x.commanders = arr(x.commanders).filter(c=>typeof c==='string'); x.infamate = objs(x.infamate); }); });
+  s.players = objs(s.players).filter(p=>p.id); s.players.forEach(normPlayer);
+  s.groups = objs(s.groups).filter(g=>g.id); s.groups.forEach(normGroup);
+  s.games = objs(s.games).filter(g=>g.id); s.games.forEach(normGame);
   const c = s.current;
   if(!c || typeof c!=='object' || !objs(c.seats).length || c.seats.length!==objs(c.seats).length) s.current = null;
   else c.seats.forEach(x=>{ x.color ||= COLORS[7]; x.commanders = objs(x.commanders); x.infamate = objs(x.infamate);
@@ -386,11 +387,249 @@ let S = load();   // after the validation constants above (const is not hoisted)
 let saveTimer=null;
 function save(now){
   clearTimeout(saveTimer);
-  const doit=()=>{ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast('Impossibile salvare i dati sul dispositivo'); } };
+  const doit=()=>{ writeLocal(); syncSoon(); };
   if(now) doit(); else saveTimer=setTimeout(doit,250);
+}
+function writeLocal(){
+  try{ localStorage.setItem(KEY, JSON.stringify(S)); return true; }
+  catch(e){ toast('Impossibile salvare i dati sul dispositivo'); return false; }
 }
 window.addEventListener('pagehide',()=>save(true));
 try{ navigator.storage && navigator.storage.persist && navigator.storage.persist(); }catch(e){}
+
+/* =========================================================
+   Salvataggio condiviso (Firestore, senza login)
+   Players, groups and games are mirrored, one document each, to gruppi/{code}/voci/{kind}-{id}
+   through the Firestore REST API (no SDK). Whoever knows the group code can read and write that
+   pool; the codes themselves cannot be listed (see firestore.rules). Settings, the game in
+   progress and the last used group stay on the device.
+   Changes are found by comparing each entity with the hash of the version last synced, so no
+   code that edits S has to know about the sync. Deletions are sent as tombstones (del:true).
+   On a conflict the change made on this device wins.
+   ========================================================= */
+const FIREBASE = {projectId:'', apiKey:''};   // Firebase console → Project settings → Your apps → Web app
+const SYNC_KEY = 'cn-sync-v1';
+const SYNC_KINDS = {p:'players', g:'groups', m:'games'};   // document id = kind + '-' + entity id
+const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', RX_CODE = /^[A-Z2-9]{20,64}$/;
+const SYNC_MARGIN = 5*60*1000;   // re-read the last minutes of changes: covers clock skew between server and commit
+let SY = loadSync(), syncBusy = false, syncAgain = false, syncTimer = null, syncErr = '';
+const syncReady = () => !!FIREBASE.projectId;
+const syncOn = () => syncReady() && !!SY.code;
+
+function loadSync(){
+  try{ const s=JSON.parse(localStorage.getItem(SYNC_KEY)||'null');
+    if(s && RX_CODE.test(s.code)) return {code:s.code, cursor:typeof s.cursor==='string'?s.cursor:null,
+      known:s.known && typeof s.known==='object' ? s.known : {}, last:num(s.last)}; }catch(e){}
+  return {code:null, cursor:null, known:{}, last:null};
+}
+function saveSync(){ try{ if(SY.code) localStorage.setItem(SYNC_KEY, JSON.stringify(SY)); else localStorage.removeItem(SYNC_KEY); }catch(e){} }
+function newCode(){ const b=crypto.getRandomValues(new Uint8Array(24)); return Array.from(b, x=>CODE_ABC[x&31]).join(''); }
+const normCode = s => String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const fmtCode = c => c.match(/.{1,4}/g).join('-');
+const inviteLink = c => location.origin + location.pathname + '#gruppo=' + fmtCode(c);
+function hash53(str){   // cyrb53
+  let h1=0xdeadbeef, h2=0x41c6ce57;
+  for(let i=0;i<str.length;i++){ const c=str.charCodeAt(i); h1=Math.imul(h1^c,2654435761); h2=Math.imul(h2^c,1597334677); }
+  h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);
+  h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+  return (4294967296*(2097151&h2)+(h1>>>0)).toString(36);
+}
+function localItems(){
+  const m=new Map();
+  for(const [k,coll] of Object.entries(SYNC_KINDS)) for(const o of S[coll]) m.set(k+'-'+o.id, JSON.stringify(o));
+  return m;
+}
+function dirtyCount(){
+  const items=localItems(); let n=0;
+  for(const [key,json] of items) if(SY.known[key]!==hash53(json)) n++;
+  for(const key of Object.keys(SY.known)) if(!items.has(key) && SY.known[key]!=='del') n++;
+  return n;
+}
+
+/* ---------- Firestore REST ---------- */
+const fsDocs = () => `projects/${FIREBASE.projectId}/databases/(default)/documents`;
+async function fsPost(path, body){
+  const url=`https://firestore.googleapis.com/v1/${fsDocs()}${path}` + (FIREBASE.apiKey ? '?key='+encodeURIComponent(FIREBASE.apiKey) : '');
+  const r=await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  if(!r.ok){ const e=new Error('Firestore '+r.status); e.status=r.status; throw e; }
+  return r.json();
+}
+function fsQuery(code, since, limit){
+  const q={from:[{collectionId:'voci'}], orderBy:[{field:{fieldPath:'u'}}]};
+  if(since) q.where={fieldFilter:{field:{fieldPath:'u'}, op:'GREATER_THAN', value:{timestampValue:since}}};
+  if(limit) q.limit=limit;
+  return fsPost(`/gruppi/${code}:runQuery`, {structuredQuery:q}).then(r=>r.filter(x=>x.document).map(x=>x.document));
+}
+const fsWrite = (key, data, del) => ({
+  update:{name:`${fsDocs()}/gruppi/${SY.code}/voci/${key}`, fields:{data:{stringValue:data}, del:{booleanValue:del}}},
+  updateTransforms:[{fieldPath:'u', setToServerValue:'REQUEST_TIME'}]});
+
+/* remote data is untrusted: same validation as stored data and backups */
+function normEntity(kind, o){
+  if(!o || typeof o!=='object' || Array.isArray(o)) return null;
+  o=clean(o); if(!o.id) return null;
+  if(kind==='p'){ if(typeof o.name!=='string') o.name=''; normPlayer(o); }
+  else if(kind==='g'){ if(typeof o.name!=='string') o.name=''; normGroup(o); }
+  else { if(typeof o.date!=='string') return null; normGame(o); }
+  return o;
+}
+async function syncPull(){
+  const docs=await fsQuery(SY.code, SY.cursor);
+  let maxU=SY.cursor ? Date.parse(SY.cursor)+SYNC_MARGIN : 0, changed=false;
+  for(const d of docs){
+    const f=d.fields||{}, key=d.name.split('/').pop(), coll=SYNC_KINDS[key[0]];
+    const u=Date.parse(f.u?.timestampValue); if(u>maxU) maxU=u;
+    if(!coll || key[1]!=='-') continue;
+    const del=!!f.del?.booleanValue, data=f.data?.stringValue||'', h=del ? 'del' : hash53(data);
+    if(SY.known[key]===h) continue;   // already have this version
+    const id=key.slice(2), list=S[coll], i=list.findIndex(o=>o.id===id);
+    const mine = i>=0 ? hash53(JSON.stringify(list[i])) : (key in SY.known ? 'del' : undefined);
+    if(mine!==undefined && mine!==SY.known[key]) continue;   // changed here too: ours wins and is sent by syncPush
+    if(del){ if(i>=0) list.splice(i,1); }
+    else {
+      let o=null; try{ o=normEntity(key[0], JSON.parse(data)); }catch(e){}
+      if(!o || o.id!==id) continue;
+      // update in place, so open sheets that hold the object keep working
+      if(i>=0){ const old=list[i]; for(const k of Object.keys(old)) delete old[k]; Object.assign(old,o); } else list.push(o);
+    }
+    SY.known[key]=h; changed=true;
+  }
+  if(maxU) SY.cursor=new Date(maxU-SYNC_MARGIN).toISOString();
+  if(changed){
+    S.games.sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+    if(S.lastGroup && !S.groups.some(g=>g.id===S.lastGroup)) S.lastGroup=null;
+  }
+  return changed;
+}
+async function syncPush(){
+  const items=localItems(), todo=[];
+  for(const [key,json] of items){ const h=hash53(json); if(SY.known[key]!==h) todo.push([key,h,fsWrite(key,json,false)]); }
+  for(const key of Object.keys(SY.known)) if(!items.has(key) && SY.known[key]!=='del') todo.push([key,'del',fsWrite(key,'',true)]);
+  for(let i=0;i<todo.length;i+=200){
+    const part=todo.slice(i,i+200);
+    await fsPost(':commit', {writes:part.map(x=>x[2])});
+    part.forEach(([key,h])=>{ SY.known[key]=h; });
+    saveSync();
+  }
+  return todo.length;
+}
+async function syncNow(manual){
+  if(!syncOn()) return;
+  if(syncBusy){ syncAgain=true; return; }
+  syncBusy=true; const code=SY.code;
+  try{
+    const changed=await syncPull();
+    if(SY.code!==code) return;   // disconnected meanwhile
+    // S before SY: an entity marked as known but missing from S would be sent as deleted
+    if(changed && !writeLocal()) return;
+    saveSync();
+    const sent=await syncPush();
+    SY.last=Date.now(); syncErr=''; saveSync();
+    if(changed) refreshAfterSync();
+    if(manual) toast(changed||sent ? 'Dati sincronizzati' : 'Già tutto aggiornato');
+  }catch(e){
+    syncErr = !e.status ? 'offline' : e.status===403 ? 'denied' : 'error';
+    if(manual) toast(syncErrText());
+  }finally{
+    syncBusy=false; paintSyncStatus();
+    if(syncAgain){ syncAgain=false; syncNow(); }
+  }
+}
+function syncSoon(){
+  if(!syncOn()) return;
+  clearTimeout(syncTimer);
+  syncTimer=setTimeout(()=>{ if(dirtyCount()) syncNow(); }, 3000);
+}
+function refreshAfterSync(){
+  // no redraw during a game, with a sheet open or while typing: the next redraw shows the new data
+  if(G || $('#layer').children.length) return;
+  const a=document.activeElement; if(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+  render();
+}
+function syncErrText(){
+  return syncErr==='offline' ? 'Offline: le modifiche verranno inviate appena torna la connessione'
+    : syncErr==='denied' ? 'Accesso negato dal server: controlla il codice e le regole di Firestore'
+    : 'Errore del server: riprova più tardi';
+}
+function syncStatusText(){
+  if(syncErr) return syncErrText();
+  if(syncBusy) return 'Sincronizzazione in corso…';
+  return SY.last ? 'Ultima sincronizzazione: ' + new Date(SY.last).toLocaleString('it-IT',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : 'Non ancora sincronizzato';
+}
+function paintSyncStatus(){ const el=document.getElementById('syncSt'); if(el) el.textContent=syncStatusText(); }
+
+/* ---------- connecting a device ---------- */
+function connectSync(code, keepLocal){
+  if(!keepLocal){ S.players=[]; S.groups=[]; S.games=[]; S.lastGroup=null; setup=null; writeLocal(); }
+  // known stays empty: everything on this device is sent, everything online is received
+  SY={code, cursor:null, known:{}, last:null}; syncErr=''; saveSync();
+  return syncNow(true);
+}
+function disconnectSync(){ clearTimeout(syncTimer); SY={code:null, cursor:null, known:{}, last:null}; syncErr=''; saveSync(); }
+function createSyncCode(){
+  connectSync(newCode(), true).then(()=>{ render(); if(SY.code) inviteSheet(); });
+}
+async function joinSync(raw){
+  const code=normCode(raw);
+  if(!RX_CODE.test(code)){ toast('Codice non valido: controlla di averlo copiato tutto'); return; }
+  if(code===SY.code){ toast('Questo dispositivo è già collegato a questo codice'); return; }
+  let found;
+  try{ found=(await fsQuery(code, null, 1)).length>0; }
+  catch(e){ syncErr=!e.status?'offline':e.status===403?'denied':'error'; toast(syncErrText()); syncErr=''; return; }
+  if(!found){ toast('Nessun dato trovato con questo codice: controlla di averlo scritto bene'); return; }
+  const go=keep=>{ disconnectSync(); connectSync(code, keep).then(()=>render()); };
+  const n=S.players.length+S.groups.length+S.games.length;
+  if(!n) return go(false);
+  sheet(`<h2>Su questo dispositivo ci sono già dei dati</h2>
+    <p class="small muted">${S.groups.length} gruppi · ${S.players.length} giocatori · ${S.games.length} partite.</p>
+    <button class="btn primary block" data-k="1">Unisci ai dati condivisi</button>
+    <p class="small muted">Vengono aggiunti ai dati condivisi. Se lo stesso gruppo o giocatore è stato creato anche su altri dispositivi, compariranno doppioni.</p>
+    <button class="btn block" data-k="0">Usa solo i dati condivisi</button>
+    <p class="small muted">I dati di questo dispositivo vengono cancellati. Conviene esportare un backup prima.</p>
+    <button class="btn block" data-x>Annulla</button>`,(el,close)=>{
+    el.querySelector('[data-x]').onclick=close;
+    el.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{ close(); go(b.dataset.k==='1'); });
+  });
+}
+function joinSheet(){
+  sheet(`<h2>Collega questo dispositivo</h2>
+    <p class="small muted">Inserisci il codice del gruppo che ti ha mandato un amico.</p>
+    <input class="txt" id="jc" placeholder="ABCD-EFGH-…" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <div class="row" style="margin-top:12px"><button class="btn grow" data-x>Annulla</button><button class="btn grow primary" data-ok>Collega</button></div>`,(el,close)=>{
+    const i=el.querySelector('#jc'); i.focus();
+    el.querySelector('[data-x]').onclick=close;
+    el.querySelector('[data-ok]').onclick=()=>{ close(); joinSync(i.value); };
+  });
+}
+function inviteSheet(){
+  const code=fmtCode(SY.code), link=inviteLink(SY.code);
+  sheet(`<h2>Invita gli amici</h2>
+    <p class="small muted">Chi apre il link o inserisce il codice vede e modifica gli stessi gruppi, giocatori, mazzi e partite. Mandalo solo a chi gioca con voi: senza codice nessuno può accedere ai dati.</p>
+    <p style="font:600 17px/1.5 ui-monospace,monospace;word-break:break-all;text-align:center;margin:14px 0">${esc(code)}</p>
+    <div class="row"><button class="btn grow" data-c>Copia codice</button><button class="btn grow primary" data-s>Condividi link</button></div>
+    <button class="btn block" data-x style="margin-top:8px">Chiudi</button>`,(el,close)=>{
+    el.querySelector('[data-x]').onclick=close;
+    const copy=t=>navigator.clipboard.writeText(t).then(()=>toast('Copiato'),()=>toast('Impossibile copiare'));
+    el.querySelector('[data-c]').onclick=()=>copy(code);
+    el.querySelector('[data-s]').onclick=async()=>{
+      try{ if(navigator.share){ await navigator.share({title:'Commander Nights', text:'Unisciti al nostro gruppo su Commander Nights', url:link}); return; } }
+      catch(e){ if(e.name==='AbortError') return; }
+      copy(link);
+    };
+  });
+}
+/* invite links: …/#gruppo=ABCD-EFGH-… */
+function checkInviteLink(){
+  const m=location.hash.match(/^#gruppo=([\w-]+)$/); if(!m) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  if(!syncReady()) return;
+  const code=normCode(m[1]); if(code===SY.code) return;
+  confirmSheet(SY.code ? 'Collegare questo dispositivo al gruppo del link? Verrà scollegato dal codice attuale.' : 'Collegare questo dispositivo ai dati condivisi del gruppo?',
+    'Collega', ()=>joinSync(code));
+}
+document.addEventListener('visibilitychange',()=>{ if(syncOn() && (document.visibilityState==='visible' || dirtyCount())) syncNow(); });
+window.addEventListener('online',()=>syncNow());
+setInterval(()=>{ if(document.visibilityState==='visible') syncNow(); }, 60000);
 
 /* ---------- utility ---------- */
 function $(s){ return document.querySelector(s); }
@@ -1533,6 +1772,7 @@ function viewSettings(v){
     <label class="row" style="margin-top:12px"><input type="checkbox" id="ka" ${s.keepAwake?'checked':''}> Schermo sempre acceso durante la partita</label>
     <label class="row" style="margin-top:8px"><input type="checkbox" id="al" ${s.cmdAlsoLife?'checked':''}> Il danno da comandante toglie anche vita</label>
   </div>
+  ${syncCardHtml()}
   <div class="card"><h2>Backup</h2>
     <p class="small muted">I dati restano su questo dispositivo. Esporta un backup ogni tanto, o per passare i dati da un dispositivo all'altro.</p>
     <div class="row"><button class="btn grow" id="exp">Esporta backup</button><label class="btn grow" style="text-align:center">Importa backup<input type="file" id="imp" accept="application/json,.json" class="hidden"></label></div>
@@ -1544,9 +1784,33 @@ function viewSettings(v){
   v.querySelectorAll('#cm button').forEach(b=>b.onclick=()=>{ s.hgCmdMode=b.dataset.v; save(); render(); });
   $('#ka').onchange=e=>{ s.keepAwake=e.target.checked; save(); };
   $('#al').onchange=e=>{ s.cmdAlsoLife=e.target.checked; save(); };
+  bindSyncCard(v);
   $('#exp').onclick=exportBackup;
   $('#imp').onchange=e=>importBackup(e.target.files[0]);
-  $('#wipe').onclick=()=>confirm3('tutti i dati di questo dispositivo','Gruppi, giocatori, mazzi e partite. Conviene esportare un backup prima.',()=>{ S=blank(); setup=null; save(true); nav={tab:'partita',stack:[]}; render(); });
+  // with the shared save on, the device is disconnected first so the data online is left untouched
+  $('#wipe').onclick=()=>confirm3('tutti i dati di questo dispositivo',
+    syncOn() ? 'Gruppi, giocatori, mazzi e partite. Il dispositivo viene scollegato dal salvataggio condiviso: i dati online restano.' : 'Gruppi, giocatori, mazzi e partite. Conviene esportare un backup prima.',
+    ()=>{ disconnectSync(); S=blank(); setup=null; save(true); nav={tab:'partita',stack:[]}; render(); });
+}
+function syncCardHtml(){
+  const intro='<h2>Salvataggio condiviso</h2>';
+  if(!syncReady()) return `<div class="card">${intro}<p class="small muted">Non ancora configurato: serve un progetto Firebase (vedi FIREBASE.md nel repository).</p></div>`;
+  if(!SY.code) return `<div class="card">${intro}
+    <p class="small muted">Salva gruppi, giocatori, mazzi e partite online e condividili con gli amici, senza account. Chi conosce il codice del gruppo vede e modifica gli stessi dati; senza codice non si accede.</p>
+    <div class="row"><button class="btn grow primary" id="syNew">Crea codice</button><button class="btn grow" id="syJoin">Ho un codice</button></div></div>`;
+  return `<div class="card">${intro}
+    <p class="small muted">Collegato al codice <b>${esc(SY.code.slice(0,4))}-…</b>. Impostazioni e partita in corso restano solo su questo dispositivo.</p>
+    <p class="small" id="syncSt">${esc(syncStatusText())}</p>
+    <div class="row"><button class="btn grow" id="syNow">Sincronizza ora</button><button class="btn grow primary" id="syInv">Invita amici</button></div>
+    <button class="btn block" id="syOff" style="margin-top:8px">Scollega questo dispositivo</button></div>`;
+}
+function bindSyncCard(v){
+  const on=(id,f)=>{ const b=v.querySelector('#'+id); if(b) b.onclick=f; };
+  on('syNew', createSyncCode);
+  on('syJoin', joinSheet);
+  on('syNow', ()=>{ syncNow(true); paintSyncStatus(); });
+  on('syInv', inviteSheet);
+  on('syOff', ()=>confirmSheet('Scollegare questo dispositivo? I dati restano qui e online, ma non verranno più sincronizzati.','Scollega',()=>{ disconnectSync(); render(); }));
 }
 async function exportBackup(){
   const json=JSON.stringify(S); const name=`commander-nights-${new Date().toISOString().slice(0,10)}.json`;
@@ -1559,13 +1823,16 @@ function importBackup(f){
   r.onload=()=>{ let d;
     try{ const raw=JSON.parse(r.result); if(!Array.isArray(raw.players)||!Array.isArray(raw.games)) throw 0; d=migrate(raw); }
     catch(e){ toast('File di backup non valido'); return; }
-    confirmSheet(`Importare ${d.players.length} giocatori e ${d.games.length} partite? I dati attuali di questo dispositivo verranno sostituiti.`,'Importa',()=>{
+    confirmSheet(`Importare ${d.players.length} giocatori e ${d.games.length} partite? I dati attuali di questo dispositivo verranno sostituiti`
+      + (syncOn() ? ', anche nel salvataggio condiviso con gli amici.' : '.'),'Importa',()=>{
       S=d; setup=null; save(true); toast('Backup importato'); render(); }); };
   r.readAsText(f);
 }
 
 /* ---------- avvio ---------- */
 render();
+checkInviteLink();
+syncNow();
 if(S.current) setTimeout(()=>toast('Hai una partita in corso: tocca Riprendi'),400);
 if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>

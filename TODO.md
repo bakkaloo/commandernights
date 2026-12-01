@@ -28,6 +28,6 @@
 
 ## 5. Idee future
 
-- [ ] **Condivisione tra dispositivi**: esportare/importare una partita o un gruppo con QR code o link, oppure sincronizzazione leggera (oggi solo backup manuale).
+- [x] **Condivisione tra dispositivi**: *(salvataggio condiviso su Firestore con codice del gruppo, vedi `FIREBASE.md`)* esportare/importare una partita o un gruppo con QR code o link, oppure sincronizzazione leggera (oggi solo backup manuale).
 - [ ] **Statistiche**: scontri diretti tra giocatori, % vittorie per comandante e per colore, andamento nel tempo.
 - [ ] **Struttura del codice**: se l'app cresce, separare CSS e JS da `index.html` (93 KB) e aggiungere qualche test per `statsFor`, `layout` e `migrate`.

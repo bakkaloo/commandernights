@@ -1,6 +1,6 @@
 # Commander Nights
 
-Static PWA (life counter, groups, player profiles and leaderboards for Magic: The Gathering Commander nights). No build step: `index.html` contains all CSS and JS, `sw.js` is the service worker. Data lives only in each device's `localStorage` (key `cn-state-v1`); never change that key or the data structure without a migration in `migrate()`.
+Static PWA (life counter, groups, player profiles and leaderboards for Magic: The Gathering Commander nights). No build step: `index.html` contains all CSS and JS, `sw.js` is the service worker. Data lives only in each device's `localStorage` (key `cn-state-v1`); never change that key or the data structure without a migration in `migrate()`. Optionally, players, groups and games are also synced to Firestore under a secret group code (see `FIREBASE.md`, `firestore.rules`); a change to their shape must keep working for devices still on an older version.
 
 - Run locally: `npx serve .` (or VS Code Live Server).
 - Deploy: GitHub Pages, only when a `v*` tag is pushed (`.github/workflows/deploy.yml`).
