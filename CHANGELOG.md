@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- Rotating the screen during a game (especially on iPad) no longer leaves the player panels out of place and overlapping, with + and − buttons that could not be pressed: the table now always redraws at the new screen size once the rotation is over. Windows already open, like a player's details, also adapt to the new orientation.
+
 ## v0.5.0 — 2026-12-08
 
 ### Added

@@ -1201,13 +1201,33 @@ function openGame(fresh){
   pickMode=null; roll=null;
   $('#game').classList.remove('hidden');
   drawBoard();
-  window.addEventListener('resize', drawBoard);
+  watchBoard(true);
   requestWake();
   if(fresh) setTimeout(askFirstRoll,250);
 }
 function closeGame(){
-  $('#game').classList.add('hidden'); window.removeEventListener('resize', drawBoard);
+  $('#game').classList.add('hidden'); watchBoard(false);
   releaseWake(); G=null; pickMode=null; roll=null; render();
+}
+/* On iPad/iOS `resize` can fire during a rotation before the new layout is in place: a redraw
+   then measured the old size and left the panels (sized in px) overlapping, covering each
+   other's buttons. So the board is redrawn whenever its measured size differs from the size
+   it was drawn with: a ResizeObserver reports the size after layout, and a late check catches
+   safe-area insets that update after the rotation. */
+let boardRO=null, boardLate=null;
+function fitBoard(){
+  const b=$('#board');
+  if(G && b._drawn!==b.clientWidth+'x'+b.clientHeight){ stopHold(); drawBoard(); }
+  relayoutRotSheets();
+}
+function onBoardResize(){ requestAnimationFrame(fitBoard); clearTimeout(boardLate); boardLate=setTimeout(fitBoard,500); }
+function watchBoard(on){
+  const f=on ? 'addEventListener' : 'removeEventListener';
+  window[f]('resize', onBoardResize); window[f]('orientationchange', onBoardResize);
+  if(window.visualViewport) visualViewport[f]('resize', onBoardResize);
+  if(boardRO){ boardRO.disconnect(); boardRO=null; }
+  clearTimeout(boardLate);
+  if(on && typeof ResizeObserver==='function'){ boardRO=new ResizeObserver(onBoardResize); boardRO.observe($('#board')); }
 }
 async function requestWake(){ if(!S.settings.keepAwake) return; try{ wakeLock = await navigator.wakeLock.request('screen'); }catch(e){} }
 function releaseWake(){ try{ wakeLock && wakeLock.release(); }catch(e){} wakeLock=null; }
@@ -1271,7 +1291,7 @@ function layout(){ return slotsFor(G.layout, unitCount()).cells; }
 function drawBoard(){
   if(!G) return;
   const b=$('#board'); const L=layout(); b.innerHTML='';
-  const W=b.clientWidth, H=b.clientHeight;
+  const W=b.clientWidth, H=b.clientHeight; b._drawn=W+'x'+H;
   L.forEach((r,u)=>{
     const p=document.createElement('div'); p.className='panel';
     Object.assign(p.style,{left:r.x+'%',top:r.y+'%',width:r.w+'%',height:r.h+'%'});
@@ -1454,14 +1474,20 @@ function changeLife(u,delta){
 /* ---------- overlay ruotato verso il giocatore ---------- */
 function rotSheet(r, onMount){
   const bg=document.createElement('div'); bg.className='rot-bg';
-  const W=window.innerWidth, H=window.innerHeight; const side=(r===90||r===270);
-  const bw=Math.min((side?H:W)-24, 560), bh=Math.min((side?W:H)-24, 760);
-  bg.innerHTML=`<div class="rot-box" style="width:${bw}px;max-height:${bh}px;transform:translate(-50%,-50%) rotate(${r}deg)"></div>`;
+  bg.innerHTML=`<div class="rot-box"></div>`;
+  const box=bg.firstChild; box._r=r; sizeRotBox(box);
   bg.addEventListener('click',e=>{ if(e.target===bg) bg.remove(); });
   $('#layer').appendChild(bg);
   const close=()=>bg.remove();
-  onMount(bg.querySelector('.rot-box'),close);
+  onMount(box,close);
 }
+function sizeRotBox(box){
+  const r=box._r, W=window.innerWidth, H=window.innerHeight, side=(r===90||r===270);
+  Object.assign(box.style, {width:Math.min((side?H:W)-24, 560)+'px', maxHeight:Math.min((side?W:H)-24, 760)+'px',
+    transform:`translate(-50%,-50%) rotate(${r}deg)`});
+}
+/* sheets already open when the screen rotates are resized to the new screen */
+function relayoutRotSheets(){ document.querySelectorAll('.rot-box').forEach(sizeRotBox); }
 function seatDetail(i){
   const s=G.seats[i]; const u=unitOfSeat(i); const hg=G.format==='2hg';
   const lethal=G.rules.lethal; const teamCmd = hg && G.rules.hgCmdMode==='team';
