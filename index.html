@@ -130,9 +130,16 @@ svg.board-map text{fill:var(--gold);font-weight:800;text-anchor:middle;dominant-
 .kwlist h3{font-size:.95rem;color:var(--gold);margin:16px 0 6px}
 /* "Consulta" panel over the game table: fixed height, header on top, the body scrolls */
 .rot-box.consult{display:flex;flex-direction:column;overflow:hidden;padding:12px}
-.consult .chead{display:flex;align-items:center;gap:6px;margin-bottom:10px}
-.consult .chead .seg{flex:1;margin:0}
-.consult .chead .ibtn{min-width:44px;min-height:44px;border-radius:12px;background:var(--surface2);font-size:1.2rem;display:flex;align-items:center;justify-content:center}
+/* header of the panels over the table (Consulta, game menu): title or tabs, ↻ rotate, ✕ close */
+.rot-box .chead{display:flex;align-items:center;gap:6px;margin-bottom:10px}
+.rot-box .chead .seg{flex:1;margin:0}
+.rot-box .chead h2{flex:1;min-width:0;margin:0}
+.rot-box.tsheet{display:flex;flex-direction:column;overflow:hidden;padding:12px 16px 16px}
+.rot-box .tbar{justify-content:flex-end;margin-bottom:2px}
+.rot-box .tbody{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.rot-box .tbody{overflow-x:hidden}
+.rot-box .tbody h2{margin:0 0 12px;font-size:1.1rem}
+.rot-box .chead .ibtn{flex:none;min-width:44px;min-height:44px;border-radius:12px;background:var(--surface2);font-size:1.2rem;display:flex;align-items:center;justify-content:center}
 .consult .cbody{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .kw{padding:9px 0;border-top:1px solid var(--line)}
 .kw:first-of-type{border-top:0}
@@ -844,6 +851,7 @@ function avatarHtml(p, cls=''){
 
 /* ---------- modali ---------- */
 function sheet(html, onMount){
+  if(G) return tableSheet(html, onMount);   // during a game: a panel over the table, turned like the game menu
   const bg=document.createElement('div'); bg.className='modal-bg';
   bg.innerHTML=`<div class="sheet">${html}</div>`;
   bg.addEventListener('click',e=>{ if(e.target===bg) bg.remove(); });
@@ -1097,16 +1105,19 @@ function bindSeatDrag(box, onMove){
     h.addEventListener('pointerdown',e=>{
       if(e.button>0) return;
       e.preventDefault(); h.setPointerCapture(e.pointerId);
-      const from=+row.dataset.slot, rects=rows.map(r=>r.getBoundingClientRect()), y0=e.clientY;
-      const mid=k=>rects[k].top+rects[k].height/2;
+      // positions from the layout (offsetTop), and the finger's movement turned into the list's own "down":
+      // works the same when the list sits in a panel rotated toward a side of the table
+      const from=+row.dataset.slot, tops=rows.map(r=>r.offsetTop), hs=rows.map(r=>r.offsetHeight), x0=e.clientX, y0=e.clientY;
+      const a=(row.closest('.rot-box')?._r||0)*Math.PI/180, sin=Math.sin(a), cos=Math.cos(a);
+      const mid=k=>tops[k]+hs[k]/2;
       let to=from;
       row.classList.add('dragging');
       const move=ev=>{
-        const dy=ev.clientY-y0, cy=mid(from)+dy;
+        const dy=Math.round(-(ev.clientX-x0)*sin+(ev.clientY-y0)*cos), cy=mid(from)+dy;
         row.style.transform=`translateY(${dy}px)`;
-        to=rects.filter((r,k)=>k!==from && mid(k)<cy).length;   // new index = rows whose middle is above the finger
+        to=rows.filter((r,k)=>k!==from && mid(k)<cy).length;   // new index = rows whose middle is above the finger
         rows.forEach((r,k)=>{ if(k===from) return;
-          const s = (from<k && k<=to) ? rects[k-1].top-rects[k].top : (to<=k && k<from) ? rects[k+1].top-rects[k].top : 0;
+          const s = (from<k && k<=to) ? tops[k-1]-tops[k] : (to<=k && k<from) ? tops[k+1]-tops[k] : 0;
           r.style.transform = s ? `translateY(${s}px)` : ''; });
       };
       const end=()=>{
@@ -1509,6 +1520,19 @@ function rotSheet(r, onMount){
   $('#layer').appendChild(bg);
   const close=()=>bg.remove();
   onMount(box,close);
+  return close;
+}
+/* Any other sheet opened during a game (seats, who starts, end of game, confirmations, commander choice…):
+   same panel as the game menu, facing the same side (menuRot), with ↻ and ✕ on top. ↻ turns this panel and
+   the menu together. onMount gets the body, so sheets that redraw their whole content keep the bar. */
+function tableSheet(html, onMount){
+  return rotSheet(menuRot, (box,close)=>{
+    box.classList.add('tsheet');
+    box.innerHTML=`<div class="chead tbar"><button class="ibtn" data-rot aria-label="Ruota verso un altro lato del tavolo">↻</button><button class="ibtn" data-x aria-label="Chiudi">✕</button></div><div class="tbody">${html}</div>`;
+    box.querySelector('.tbar [data-x]').onclick=close;
+    box.querySelector('.tbar [data-rot]').onclick=()=>{ menuRot=box._r=(box._r+90)%360; sizeRotBox(box); };
+    onMount && onMount(box.querySelector('.tbody'), close);
+  });
 }
 function sizeRotBox(box){
   const r=box._r, W=window.innerWidth, H=window.innerHeight, side=(r===90||r===270);
@@ -1602,13 +1626,22 @@ function toggleOut(i){
 }
 
 /* ---------- menu centrale ---------- */
+/* a panel over the table like "Consulta": ↻ turns it toward any side, and the side is kept for the next time.
+   menuRot is shared by the menu, "Consulta" and every other window of the game (tableSheet). */
+let menuRot=0;
 function gameMenu(){
-  sheet(`<h2>${FORMATS[G.format]} · ${fmtDur(Date.now()-G.start)}</h2>
+  stopHold();
+  rotSheet(menuRot, (el,close)=>{
+    el._mw=420; sizeRotBox(el);
+    el.innerHTML=`<div class="chead"><h2>${FORMATS[G.format]} · ${fmtDur(Date.now()-G.start)}</h2>
+      <button class="ibtn" data-rot aria-label="Ruota verso un altro lato del tavolo">↻</button><button class="ibtn" data-x aria-label="Chiudi">✕</button></div>
     <button class="btn block" data-a="consult">🔍 Consulta carte e parole chiave</button>
     <button class="btn block" style="margin-top:8px" data-a="seats">🪑 Posti e disposizione</button>
     <button class="btn block" style="margin-top:8px" data-a="roll">🎲 Chi inizia${G.firstRoll?': '+esc(unitName(G.firstRoll.win)):''}</button>
     <button class="btn primary block" style="margin-top:8px" data-a="end">Fine partita</button>
-    <button class="btn block" style="margin-top:8px" data-a="exit">Esci (la partita resta salvata)</button>`,(el,close)=>{
+    <button class="btn block" style="margin-top:8px" data-a="exit">Esci (la partita resta salvata)</button>`;
+    el.querySelector('[data-x]').onclick=close;
+    el.querySelector('[data-rot]').onclick=()=>{ menuRot=el._r=(el._r+90)%360; sizeRotBox(el); };
     el.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{ close(); const a=b.dataset.a;
       if(a==='consult') consultSheet();
       if(a==='seats') seatsSheet();
@@ -1999,12 +2032,12 @@ function keywordsHtml(){
    A panel over the table: the game stays open underneath and is not redrawn. Tab, searches,
    open card, scroll and rotation are kept, so reopening it continues where it was.
    ========================================================= */
-const CONSULT={tab:'cards', q:'', results:[], card:null, r:0, scroll:{}};
+const CONSULT={tab:'cards', q:'', results:[], card:null, scroll:{}};   // rotation: menuRot, shared with the game menu
 function consultSheet(){
   stopHold();
   const bg=document.createElement('div'); bg.className='rot-bg';
   bg.innerHTML='<div class="rot-box consult"></div>';
-  const box=bg.firstChild; Object.assign(box, {_r:CONSULT.r, _mw:720, _mh:900, _fixed:true}); sizeRotBox(box);
+  const box=bg.firstChild; Object.assign(box, {_r:menuRot, _mw:720, _mh:900, _fixed:true}); sizeRotBox(box);
   let body=null;
   const view=()=>CONSULT.tab==='kw' ? 'kw' : CONSULT.card ? 'card' : 'cards';
   const keep=()=>{ if(body) CONSULT.scroll[view()]=body.scrollTop; };
@@ -2019,7 +2052,7 @@ function consultSheet(){
       <div class="cbody"></div>`;
     body=box.querySelector('.cbody');
     box.querySelector('[data-x]').onclick=close;
-    box.querySelector('[data-rot]').onclick=()=>{ CONSULT.r=box._r=(box._r+90)%360; sizeRotBox(box); };
+    box.querySelector('[data-rot]').onclick=()=>{ menuRot=box._r=(box._r+90)%360; sizeRotBox(box); };
     box.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{ keep(); CONSULT.tab=b.dataset.t; draw(); });
     const back=box.querySelector('[data-back]'); if(back) back.onclick=()=>{ keep(); CONSULT.card=null; draw(); };
     if(v==='card'){
