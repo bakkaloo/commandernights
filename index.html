@@ -407,7 +407,7 @@ try{ navigator.storage && navigator.storage.persist && navigator.storage.persist
    code that edits S has to know about the sync. Deletions are sent as tombstones (del:true).
    On a conflict the change made on this device wins.
    ========================================================= */
-const FIREBASE = {projectId:'', apiKey:''};   // Firebase console → Project settings → Your apps → Web app
+const FIREBASE = {projectId:'commander-nights-90023', apiKey:'AIzaSyBKgIFHhPx9hDquuCRXXTaFsAZzfAToNXQ'};   // Firebase console → Project settings → Your apps → Web app
 const SYNC_KEY = 'cn-sync-v1';
 const SYNC_KINDS = {p:'players', g:'groups', m:'games'};   // document id = kind + '-' + entity id
 const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', RX_CODE = /^[A-Z2-9]{20,64}$/;
