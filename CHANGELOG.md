@@ -6,7 +6,7 @@
 - The life counter no longer gets stuck adding or removing life on its own after a long press. It happened when a second finger (or a palm) touched the same + or − button while it was held: now the counting always stops when you lift your finger, when the app goes to the background, and in any case after about 20 seconds of holding.
 
 ### Changed
-- The + and − buttons on the life counter are easier to see: they now sit on a round dark badge with a white sign, readable on every player color and on bright commander art.
+- The + and − buttons on the life counter are easier to see: they now sit on a round dark badge with a white sign centered inside it, readable on every player color and on bright commander art.
 - The commander tax is now on each player's panel instead of the player menu: next to the commander name there is a "Tassa" box showing the extra cost for the next cast (+0, +2, +4…). Tap it every time you cast the commander from the command zone; hold it to remove a cast marked by mistake. With partners there is one box per commander, labelled with its name. The player menu explains where the tax went.
 
 ## v0.4.0 — 2026-11-21

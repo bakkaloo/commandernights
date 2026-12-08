@@ -182,6 +182,11 @@ svg.board-map text{fill:var(--gold);font-weight:800;text-anchor:middle;dominant-
   background:rgba(0,0,0,.55);border:1.5px solid rgba(255,255,255,.35);color:#fff;font-weight:600;
   box-shadow:0 2px 10px rgba(0,0,0,.45);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);transition:transform .08s,background .08s}
 .inner .zone:active .pmk{transform:scale(.92);background:rgba(0,0,0,.75)}
+/* + / − drawn as bars, not text glyphs, so they sit exactly in the middle of the badge whatever the font metrics */
+.inner .zone .pmk{position:relative}
+.inner .zone .pmk::before,.inner .zone.plus .pmk::after{content:"";position:absolute;left:50%;top:50%;width:.55em;height:.11em;
+  border-radius:.06em;background:currentColor;transform:translate(-50%,-50%)}
+.inner .zone.plus .pmk::after{transform:translate(-50%,-50%) rotate(90deg)}
 .inner .life{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;font-weight:800;
   font-variant-numeric:tabular-nums;text-shadow:0 2px 12px rgba(0,0,0,.7);z-index:1;pointer-events:none;line-height:1}
 .inner .life.low{color:#ffb4b4}
@@ -976,7 +981,7 @@ function fillUnit(inner,u){
     ${lr.length?`<div class="lethal">☠ ${esc(lr.join(' · '))}</div>`:''}
     ${out?`<div class="outlabel">ELIMINATO</div>`:''}
     ${rollHtml}
-    <div class="zone minus"><span class="pmk">−</span></div><div class="zone plus"><span class="pmk">+</span></div>
+    <div class="zone minus"><span class="pmk" aria-label="−1"></span></div><div class="zone plus"><span class="pmk" aria-label="+1"></span></div>
     <div class="bottombar">${bottom}</div>`;
   if(!out){ bindHold(inner.querySelector('.zone.minus'),u,-1); bindHold(inner.querySelector('.zone.plus'),u,+1); }
   inner.querySelectorAll('[data-seat]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); seatDetail(+b.dataset.seat); });
