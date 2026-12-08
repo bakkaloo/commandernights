@@ -9,10 +9,12 @@
 
 ## 2. Partita – funzioni mancanti
 
+Da valutare dopo la 1.0 (in ordine di utilità):
+
+- [ ] **Tasto indietro Android**: integrare la navigazione con la History API (`pushState`/`popstate`) così il tasto indietro chiude il pannello o il foglio aperto (menu della partita, Consulta, dettagli del giocatore…) o torna alla schermata precedente, invece di uscire dall'app.
 - [ ] **Annulla ultima modifica**: log delle ultime modifiche (es. "Marco −7, 21:14") con pulsante Annulla.
-- [ ] **Turni**: indicatore del giocatore di turno + contatore turni (la classe CSS `.turnclock` esiste già ma non è usata).
-- [ ] **Proposta di eliminazione**: quando compare "☠ vita a 0" / "21 da comandante" / veleno letale, chiedere "Eliminare X?" invece di farlo a mano dai dettagli.
-- [ ] **Tasto indietro Android**: integrare la navigazione con la History API (`pushState`/`popstate`) così il tasto indietro chiude il foglio aperto o torna alla schermata precedente invece di uscire dall'app.
+- [ ] **Proposta di eliminazione**: quando compare "☠ vita a 0" / "16 da comandante" / veleno letale, chiedere "Eliminare X?" invece di farlo a mano dai dettagli del giocatore.
+- [ ] **Turni**: indicatore del giocatore di turno + contatore turni, seguendo l'ordine dei posti (anche quello cambiato in "Posti e disposizione").
 
 ## 3. Robustezza
 
@@ -23,12 +25,11 @@
 ## 4. Esperienza d'uso
 
 - [ ] **Eliminazioni**: sostituire la tripla conferma con una conferma singola + toast "Annulla" di qualche secondo (ripristino da una copia dei dati).
-- [ ] **Bracket del mazzo**: in `editDeck` il bracket viene salvato anche senza premere "Salva" (modifica direttamente `d`). Usare una variabile temporanea e applicarla solo al salvataggio.
-- [x] **Link al judge** (`JUDGE_URL`): *(risolto: link rimosso dalla sezione Regole)* punta a un progetto Claude privato, gli altri del gruppo non riescono ad aprirlo. Renderlo configurabile nelle impostazioni o spiegare che serve l'accesso.
-- [ ] **Zoom**: `user-scalable=no` blocca lo zoom ovunque. Ok sul tavolo da gioco, ma andrebbe permesso su regole e schede delle carte.
+- [x] **Link al judge** (`JUDGE_URL`): *(risolto: link rimosso dalla sezione Regole, che ora non esiste più)* punta a un progetto Claude privato, gli altri del gruppo non riescono ad aprirlo. Renderlo configurabile nelle impostazioni o spiegare che serve l'accesso.
+- [ ] **Zoom**: `user-scalable=no` blocca lo zoom ovunque. Ok sul tavolo da gioco, ma andrebbe permesso sulle schede delle carte in "Consulta" (testo Oracle e rulings).
 
 ## 5. Idee future
 
 - [x] **Condivisione tra dispositivi**: *(salvataggio condiviso su Firestore con codice del gruppo, vedi `FIREBASE.md`)* esportare/importare una partita o un gruppo con QR code o link, oppure sincronizzazione leggera (oggi solo backup manuale).
 - [ ] **Statistiche**: scontri diretti tra giocatori, % vittorie per comandante e per colore, andamento nel tempo.
-- [ ] **Struttura del codice**: se l'app cresce, separare CSS e JS da `index.html` (93 KB) e aggiungere qualche test per `statsFor`, `layout` e `migrate`.
+- [ ] **Struttura del codice**: se l'app cresce, separare CSS e JS da `index.html` (ora circa 160 KB) e aggiungere qualche test per `statsFor`, `slotsFor`, `finishGame` (pari merito) e `migrate`.

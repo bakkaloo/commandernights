@@ -217,7 +217,6 @@ svg.board-map text{fill:var(--gold);font-weight:800;text-anchor:middle;dominant-
 .lethal{position:absolute;left:50%;bottom:calc(max(40px,2.9em) + 14px);transform:translateX(-50%);background:var(--red);color:#fff;font-size:.82em;font-weight:800;
   padding:.2em .6em;border-radius:8px;z-index:3;pointer-events:none;white-space:nowrap}
 .outlabel{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:900;letter-spacing:.15em;z-index:3;font-size:1.1em;pointer-events:none}
-.turnclock{font-size:.72rem;font-weight:700;color:var(--gold2)}
 #centerBtn{position:absolute;z-index:20;width:58px;height:58px;border-radius:50%;transform:translate(-50%,-50%);
   background:radial-gradient(circle at 35% 30%,#3a3348,#15131c);border:2px solid var(--gold);color:var(--gold);font-size:1.5rem;
   box-shadow:0 4px 18px rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center}
@@ -1799,7 +1798,7 @@ function historyItem(g,focusPid){
   let body;
   if(g.draw) body = `<span class="tag">Pareggio</span> ${g.seats.map(s=>esc(s.name)).join(', ')}`;
   else if(g.format==='2hg'){
-    const w=g.seats.find(s=>s.won).team;
+    const w=g.seats.find(s=>s.won)?.team;   // a 2v2 game from the shared save may have no winner (other app version, edited data)
     body=[0,1].map(k=>`<span class="${k===w?'':'muted'}">${k===w?'♛ ':''}${g.seats.filter(s=>s.team===k).map(s=>esc(s.name)).join(' + ')}</span>`).join(' vs ');
   } else body=[...g.seats].sort((a,b)=>a.place-b.place).map(s=>`<span class="place ${s.won?'p1':''}">${s.place}${g.seats.filter(x=>x.place===s.place).length>1?'=':''}</span> ${esc(s.name)}`).join(' &nbsp;');
   const res = me ? (me.draw?'Pareggio':me.won?'Vittoria':g.format==='ffa'?placeLabel(g,me):'Sconfitta') : '';
