@@ -197,6 +197,18 @@ svg.board-map text{fill:var(--gold);font-weight:800;text-anchor:middle;dominant-
 .chip{flex:1;min-width:0;min-height:max(40px,2.6em);background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:.35em .6em;font-size:.88em;
   display:flex;align-items:center;gap:6px;justify-content:center;font-weight:600}
 .chip .cn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* commander tax on the panel: tap = cast from the command zone (+1), hold = correct (−1) */
+.taxbtn{flex:none;min-width:max(44px,3.1em);min-height:max(40px,2.6em);padding:.2em .45em;border-radius:10px;background:rgba(0,0,0,.55);
+  border:1px solid rgba(226,186,96,.45);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05;
+  touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.taxbtn .tl{font-size:.6em;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--gold2);max-width:5.5em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.taxbtn .tv{font-size:1.05em;font-weight:800;font-variant-numeric:tabular-nums}
+.taxbtn.zero{border-color:rgba(255,255,255,.12)}
+.taxbtn.zero .tv{color:rgba(255,255,255,.6)}
+.taxcol{flex:none;display:flex;flex-direction:column;gap:6px}
+.taxbtn:active{background:rgba(0,0,0,.75)}
+.taxbtn.bump{animation:taxBump .35s ease-out}
+@keyframes taxBump{40%{transform:scale(1.12);border-color:var(--gold);box-shadow:0 0 14px rgba(226,186,96,.55)}}
 .lethal{position:absolute;left:50%;bottom:calc(max(40px,2.9em) + 14px);transform:translateX(-50%);background:var(--red);color:#fff;font-size:.82em;font-weight:800;
   padding:.2em .6em;border-radius:8px;z-index:3;pointer-events:none;white-space:nowrap}
 .outlabel{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:900;letter-spacing:.15em;z-index:3;font-size:1.1em;pointer-events:none}
@@ -935,8 +947,8 @@ function fillUnit(inner,u){
   inner.classList.toggle('out', out);
   const lifeSize = Math.min(d.w*0.34, d.h*0.42);
   let bg='', top='', bottom='';
-  const chipBadges=i=>{ const s=G.seats[i]; const tx=s.tax[0]+s.tax[1]; const mc=maxCmd(i); const b=[];
-    if(tx) b.push(`<span class="badge">T+${tx*2}</span>`); if(mc) b.push(`<span class="badge">⚔${mc}</span>`);
+  const chipBadges=i=>{ const s=G.seats[i]; const mc=maxCmd(i); const b=[];
+    if(mc) b.push(`<span class="badge">⚔${mc}</span>`);
     if(G.monarch===i) b.push('♛'); if(G.initiative===i) b.push('◆'); if(s.blessing) b.push('✦'); return b.join(''); };
   if(G.format==='2hg'){
     const [a,b]=seatsOfUnit(u).map(i=>G.seats[i]);
@@ -944,12 +956,12 @@ function fillUnit(inner,u){
     bg = `<div class="art half" style="${artA?`background-image:url('${esc(artA)}')`:`background:${a.color}`}"></div>
           <div class="art half r" style="${artB?`background-image:url('${esc(artB)}')`:`background:${b.color}`}"></div>`;
     top = `<span class="pname">Squadra ${u?'B':'A'}</span>`;
-    bottom = seatsOfUnit(u).map(i=>`<button class="chip" data-seat="${i}"><span class="cn">${esc(G.seats[i].name)}</span>${chipBadges(i)}</button>`).join('');
+    bottom = seatsOfUnit(u).map(i=>`<button class="chip" data-seat="${i}"><span class="cn">${esc(G.seats[i].name)}</span>${chipBadges(i)}</button>${taxBtns(i,d.w/2)}`).join('');
   } else {
     const s=G.seats[u]; const art=s.commanders[0]?.art;
     bg = `<div class="art" style="${art?`background-image:url('${esc(art)}')`:`background:linear-gradient(135deg,${s.color},#111)`}"></div>`;
     top = `<span class="pname">${esc(s.name)}</span>`;
-    bottom = `<button class="chip" data-seat="${u}"><span class="cn">${esc(s.commanders.map(c=>c.name).join(' + ')||'Dettagli')}</span>${chipBadges(u)}</button>`;
+    bottom = `<button class="chip" data-seat="${u}"><span class="cn">${esc(s.commanders.map(c=>c.name).join(' + ')||'Dettagli')}</span>${chipBadges(u)}</button>${taxBtns(u,d.w)}`;
   }
   const badges=[];
   if(t.poison) badges.push(`<span class="badge">☣ ${t.poison}</span>`);
@@ -968,7 +980,30 @@ function fillUnit(inner,u){
     <div class="bottombar">${bottom}</div>`;
   if(!out){ bindHold(inner.querySelector('.zone.minus'),u,-1); bindHold(inner.querySelector('.zone.plus'),u,+1); }
   inner.querySelectorAll('[data-seat]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); seatDetail(+b.dataset.seat); });
+  if(!out) inner.querySelectorAll('[data-taxs]').forEach(bindTax);
   if(pickMode) addPicker(inner,u,out);
+}
+/* one tax button per commander (partners have two): the label is "Tassa", or the commander's first name with partners.
+   In narrow panels the two partner buttons are stacked, so the commander chip keeps some room. */
+function taxBtns(i,w){
+  const s=G.seats[i]; if(!s.commanders.length || s.out) return '';
+  const two=s.commanders.length>1;
+  const html=s.commanders.map((c,ci)=>{ const n=s.tax[ci]||0;
+    return `<button class="taxbtn ${n?'':'zero'}" data-taxs="${i}" data-ci="${ci}" aria-label="Tassa ${esc(c.name)}: +${n*2}. Tocca quando lo lanci, tieni premuto per togliere"><span class="tl">${two?esc(c.name.split(/[ ,]/)[0]):'Tassa'}</span><span class="tv">+${n*2}</span></button>`; }).join('');
+  return two && w<260 ? `<div class="taxcol">${html}</div>` : html;
+}
+/* tap = commander cast from the command zone (+1 cast), hold = undo one cast */
+function bindTax(el){
+  const i=+el.dataset.taxs, ci=+el.dataset.ci; let hold=null, done=true;
+  const bump=d=>{ const s=G.seats[i]; if((s.tax[ci]||0)+d<0) return; s.tax[ci]=(s.tax[ci]||0)+d; save(); refreshUnit(unitOfSeat(i));
+    const nb=document.querySelector(`.taxbtn[data-taxs="${i}"][data-ci="${ci}"]`); if(nb) nb.classList.add('bump');
+    try{ navigator.vibrate && navigator.vibrate(d>0?8:[8,60,8]); }catch(e){} };
+  el.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); done=false; clearTimeout(hold);
+    hold=setTimeout(()=>{ done=true; bump(-1); },500); });
+  el.addEventListener('pointerup',e=>{ e.preventDefault(); e.stopPropagation(); clearTimeout(hold); if(!done){ done=true; bump(1); } });
+  const cancel=()=>{ clearTimeout(hold); done=true; };
+  el.addEventListener('pointerleave',cancel); el.addEventListener('pointercancel',cancel);
+  el.addEventListener('contextmenu',e=>e.preventDefault());
 }
 function addPicker(inner,u,out){
   const pk=document.createElement('div'); pk.className='picker';
@@ -1060,10 +1095,7 @@ function seatDetail(i){
   const draw=(el,close)=>{
     const host=cmdHostOf(i); const pois=unitTarget(u).poison; const st=el.scrollTop;
     el.innerHTML=`<div class="row" style="margin-bottom:10px"><h2 class="grow">${esc(s.name)}${hg?` <span class="tag">Squadra ${s.team?'B':'A'}</span>`:''}</h2><button class="btn" data-close>Chiudi</button></div>
-      ${s.commanders.length?`<div class="small muted" style="margin-bottom:6px">Tassa del comandante <span class="cr">903.8</span></div>`+s.commanders.map((c,ci)=>`
-        <div class="dmg-row"><div class="thumb" style="${c.art?`background-image:url('${esc(c.art)}')`:'background:#444'}"></div>
-        <div class="grow small"><b>${esc(c.name)}</b><br><span class="muted">lanciato ${s.tax[ci]} ${s.tax[ci]===1?'volta':'volte'} · prossimo +${s.tax[ci]*2}</span></div>
-        <button class="pm" data-tax="${ci}" data-d="-1">−</button><button class="pm" data-tax="${ci}" data-d="1">+</button></div>`).join(''):''}
+      ${s.commanders.length?`<p class="small muted" style="margin:0 0 6px">Tassa del comandante <span class="cr">903.8</span>: si segna dal pannello. Tocca il riquadro «Tassa» ogni volta che lanci il comandante dalla zona di comando, tienilo premuto per togliere un lancio segnato per errore.</p>`:''}
       <div class="row" style="margin:14px 0 4px"><div class="small muted grow">Danno da comandante subìto${teamCmd?' (squadra, house rule)':''} <span class="cr">903.10a</span></div>
         <label class="small"><input type="checkbox" data-alsolife ${S.settings.cmdAlsoLife?'checked':''}> togli anche vita</label></div>
       ${sources.map(x=>{ const v=host[x.key]||0; return `<div class="dmg-row"><div class="thumb" style="${x.c.art?`background-image:url('${esc(x.c.art)}')`:`background:${x.owner.color}`}"></div>
@@ -1083,7 +1115,6 @@ function seatDetail(i){
       ${hg?'':`<button class="btn block ${s.out?'':'danger'}" style="margin-top:12px" data-out>${s.out?'Rientra in partita (errore)':'Eliminato'}</button>`}`;
     el.scrollTop=st;   // redrawn after every tap: stay where the player was
     el.querySelector('[data-close]').onclick=close;
-    el.querySelectorAll('[data-tax]').forEach(b=>b.onclick=()=>{ const ci=+b.dataset.tax, d=+b.dataset.d; if(s.tax[ci]+d<0) return; s.tax[ci]+=d; save(); refreshUnit(u); draw(el,close); });
     el.querySelector('[data-alsolife]').onchange=e=>{ S.settings.cmdAlsoLife=e.target.checked; save(); };
     el.querySelectorAll('[data-cmd]').forEach(b=>b.onclick=()=>{ const k=b.dataset.cmd, d=+b.dataset.d; if((host[k]||0)+d<0) return;
       add([...cmdPath,k],d); if(S.settings.cmdAlsoLife) add(lifePath(u),-d); refreshAll(); draw(el,close); });
