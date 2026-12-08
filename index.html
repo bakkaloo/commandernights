@@ -259,6 +259,10 @@ svg.board-map text{fill:var(--gold);font-weight:800;text-anchor:middle;dominant-
 .place-pick{display:flex;align-items:center;gap:10px;padding:10px;background:var(--bg);border:1px solid var(--line);border-radius:12px;margin-bottom:6px;width:100%;text-align:left}
 .place-pick.done{border-color:#5a4a26}
 .place-pick .place{min-width:34px}
+.place-row{display:flex;gap:6px;margin-bottom:6px}
+.place-row .place-pick{margin-bottom:0;flex:1;min-width:0}
+.tie-btn{flex:none;width:52px;border-radius:12px;background:var(--bg);border:1px solid var(--line);font-size:1.3rem;font-weight:800;color:var(--muted)}
+.tie-btn.on{border-color:var(--gold);color:var(--gold);background:#2a2415}
 .chipsel{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .chipsel button{min-height:40px;padding:6px 14px;border-radius:20px;background:var(--surface2);border:1px solid var(--line);font-weight:600;font-size:.85rem}
 .chipsel button.on{border-color:var(--gold);color:var(--gold)}
@@ -1662,21 +1666,32 @@ function endGameSheet(){
     });
     return;
   }
-  const n=G.seats.length; let places=Array(n).fill(null);
+  /* finishing order: seq = players in the order they were tapped (winner first); tie = players tied with the
+     one before them, i.e. out at the same time (state-based actions are simultaneous, 704.3). Tied players
+     share the place (1°, 2°, 3°, 3°) and split the points of the places they cover; tied at the top is a draw
+     between them (104.4a). */
+  const n=G.seats.length; let seq=[]; const tie=new Set();
+  const placesOf=()=>{ const pl=Array(n).fill(null); seq.forEach((i,k)=>{ pl[i] = k && tie.has(i) ? pl[seq[k-1]] : k+1; }); return pl; };
   const draw=(el,close)=>{
-    const next=Math.min(...[...Array(n).keys()].map(k=>k+1).filter(p=>!places.includes(p)));
-    const done=places.every(p=>p!=null); const st=el.scrollTop;
+    const places=placesOf(), next=seq.length+1, done=seq.length===n, st=el.scrollTop;
+    const tied=i=>places.filter(p=>p===places[i]).length>1;
+    const row=(i,k)=>{ const s=G.seats[i], placed=k!=null, top=placed&&places[i]===1;
+      return `<div class="place-row"><button class="place-pick ${placed?'done':''}" data-i="${i}"><span class="place ${top&&!tied(i)?'p1':''}">${placed?places[i]+'°':'–'}</span>
+        <span class="grow"><b>${esc(s.name)}</b>${placed&&tied(i)?` <span class="tag ${top?'':'gold'}">${top?'pareggio':'pari merito'}</span>`:''}<br><span class="small muted">${esc(s.deckLabel||'')}${s.out?' · eliminato':''}</span></span></button>
+        ${placed&&k>0?`<button class="tie-btn ${tie.has(i)?'on':''}" data-tie="${i}" aria-pressed="${tie.has(i)}" aria-label="A pari merito con il giocatore sopra">=</button>`:''}</div>`; };
     el.innerHTML=`<h2>Ordine di arrivo</h2><p class="small muted" style="margin-top:-6px">${done?'Tutto pronto. Tocca un giocatore per rifare da lì.':`Tocca chi è arrivato ${next===1?'<b>primo (vincitore)</b>':`<b>${next}°</b>`}.`}</p>
-      ${G.seats.map((s,i)=>`<button class="place-pick ${places[i]?'done':''}" data-i="${i}"><span class="place ${places[i]===1?'p1':''}">${places[i]?places[i]+'°':'–'}</span>
-        <span class="grow"><b>${esc(s.name)}</b><br><span class="small muted">${esc(s.deckLabel||'')}${s.out?' · eliminato':''}</span></span></button>`).join('')}
+      ${seq.map((i,k)=>row(i,k)).join('')}${G.seats.map((s,i)=>seq.includes(i)?'':row(i,null)).join('')}
+      ${seq.length>1?`<p class="small muted">Usciti nello stesso momento? Tocca <b>=</b> sul secondo: finiscono a pari merito e si dividono i punti. Se sono i primi, è un pareggio tra loro.</p>`:''}
       <button class="btn primary block" style="margin-top:10px" data-save ${done?'':'disabled'}>Salva risultato</button>
       <div class="row" style="margin-top:8px"><button class="btn grow" data-draw>Pareggio</button><button class="btn danger grow" data-discard>Non salvare</button></div>`;
     el.scrollTop=st;
-    el.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{ const i=+b.dataset.i;
-      if(places[i]!=null){ const p=places[i]; places=places.map(x=>x!=null&&x>=p?null:x); }
-      else { places[i]=next; const left=places.map((x,k)=>x==null?k:null).filter(x=>x!=null); if(left.length===1) places[left[0]]=n; }
+    el.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{ const i=+b.dataset.i, k=seq.indexOf(i);
+      if(k>=0) seq.splice(k).forEach(x=>tie.delete(x));   // redo from here
+      else { seq.push(i); const left=G.seats.map((s,j)=>j).filter(j=>!seq.includes(j)); if(left.length===1) seq.push(left[0]); }
       draw(el,close); });
-    el.querySelector('[data-save]').onclick=()=>{ close(); finishGame({places}); };
+    el.querySelectorAll('[data-tie]').forEach(b=>b.onclick=()=>{ const i=+b.dataset.tie; tie.has(i)?tie.delete(i):tie.add(i); draw(el,close); });
+    el.querySelector('[data-save]').onclick=()=>{ close(); const pl=placesOf();
+      finishGame(pl.every(p=>p===1) ? {draw:true} : {places:pl}); };   // everyone tied at the top: the whole game is a draw
     el.querySelector('[data-draw]').onclick=()=>{ close(); confirmSheet('Registrare la partita come pareggio?','Pareggio',()=>finishGame({draw:true})); };
     el.querySelector('[data-discard]').onclick=()=>{ close(); confirmSheet('Scartare la partita senza salvarla?','Scarta',discardGame,true); };
   };
@@ -1687,15 +1702,23 @@ function finishGame(res){
   const rec={id:G.id, groupId:G.groupId, date:new Date(G.start).toISOString(), format:G.format, mode:G.format==='2hg'?'2hg':'ffa',
     durMs:Date.now()-G.start, startLife:G.startLife, draw:!!res.draw,
     seats:G.seats.map((s,i)=>{
-      let won=false, place=null, points=0;
+      let won=false, place=null, points=0, topDraw=false;
       if(!res.draw){
         if(G.format==='2hg'){ won = s.team===res.winTeam; place = won?1:2; points = won?2:0; }
-        else { place=res.places[i]; won=place===1; points=n-place; }
+        else {
+          // tied players share their place and split the points of the places they cover (3° and 4° of 4: 0.5 each)
+          place=res.places[i]; const k=res.places.filter(p=>p===place).length;
+          won = place===1 && k===1; topDraw = place===1 && k>1;
+          for(let q=place;q<place+k;q++) points+=n-q;
+          points/=k;
+        }
       }
       return {pid:s.pid,name:s.name,deckId:s.deckId,deckLabel:s.deckLabel,commanders:s.commanders.map(c=>c.name),art:s.commanders[0]?.art||'',
-        team:s.team,place,won,draw:!!res.draw,points,cmdDealt:dealtBy(i)}; })};
+        team:s.team,place,won,draw:!!res.draw||topDraw,points,cmdDealt:dealtBy(i)}; })};
   S.games.push(rec); S.current=null; save(true);
-  const msg = res.draw ? 'Pareggio salvato' : 'Partita salvata · vince '+rec.seats.filter(s=>s.won).map(s=>s.name).join(' e ');
+  const winners=rec.seats.filter(s=>s.won), drawn=rec.seats.filter(s=>s.draw);
+  const msg = res.draw ? 'Pareggio salvato' : winners.length ? 'Partita salvata · vince '+winners.map(s=>s.name).join(' e ')
+    : 'Partita salvata · pareggio tra '+drawn.map(s=>s.name).join(' e ');
   closeGame(); toast(msg);
 }
 function discardGame(){ S.current=null; save(true); closeGame(); }
@@ -1716,9 +1739,13 @@ function rankTable(st){
   if(!st.length) return '<div class="empty">Ancora nessuna partita salvata con giocatori registrati.</div>';
   return `<table class="rank"><tr><th>#</th><th>Giocatore</th><th>Pt</th><th>P</th><th>V</th><th>Pa</th><th>%V</th></tr>
     ${st.map((x,i)=>{ const p=player(x.pid); return `<tr data-p="${x.pid}"><td class="pos">${i+1}</td><td><span class="row">${avatarHtml(p,'sm')}<b>${esc(p.name)}</b></span></td>
-      <td><b>${x.points}</b></td><td>${x.games}</td><td>${x.wins}</td><td>${x.draws}</td><td>${Math.round(100*x.wins/x.games)}%</td></tr>`; }).join('')}</table>`;
+      <td><b>${fmtPts(x.points)}</b></td><td>${x.games}</td><td>${x.wins}</td><td>${x.draws}</td><td>${Math.round(100*x.wins/x.games)}%</td></tr>`; }).join('')}</table>`;
 }
-const RANK_NOTE = `<p class="small muted">Pt = avversari battuti. Tutti contro tutti: 1° su 4 = 3 punti, 2° = 2, 3° = 1, ultimo = 0. 1v1: chi vince prende 1 punto. 2v2: la squadra vincente prende 2 punti a testa. Pareggio: 0 punti. P = partite, V = vittorie, Pa = pareggi. Gli ospiti non entrano in classifica.</p>`;
+/* points can be fractional with ties (0.5, 0.33…): shown with at most one decimal, Italian style */
+const fmtPts = x => (Math.round(x*10)/10).toLocaleString('it-IT');
+/* "3°", or "3° =" when someone else finished at the same place */
+const placeLabel = (g,s) => s.place+'°'+(g.seats.filter(x=>x.place===s.place).length>1?' =':'');
+const RANK_NOTE = `<p class="small muted">Pt = avversari battuti. Tutti contro tutti: 1° su 4 = 3 punti, 2° = 2, 3° = 1, ultimo = 0. Chi esce nello stesso momento finisce a pari merito e si divide i punti di quelle posizioni (3° e 4° insieme = 0,5 a testa; i primi a pari merito pareggiano). 1v1: chi vince prende 1 punto. 2v2: la squadra vincente prende 2 punti a testa. Pareggio di tutta la partita: 0 punti. P = partite, V = vittorie, Pa = pareggi. Gli ospiti non entrano in classifica.</p>`;
 function historyItem(g,focusPid){
   const me = focusPid ? g.seats.find(s=>s.pid===focusPid) : null;
   let body;
@@ -1726,8 +1753,8 @@ function historyItem(g,focusPid){
   else if(g.format==='2hg'){
     const w=g.seats.find(s=>s.won).team;
     body=[0,1].map(k=>`<span class="${k===w?'':'muted'}">${k===w?'♛ ':''}${g.seats.filter(s=>s.team===k).map(s=>esc(s.name)).join(' + ')}</span>`).join(' vs ');
-  } else body=[...g.seats].sort((a,b)=>a.place-b.place).map(s=>`<span class="place ${s.place===1?'p1':''}">${s.place}</span> ${esc(s.name)}`).join(' &nbsp;');
-  const res = me ? (me.draw?'Pareggio':me.won?'Vittoria':g.format==='ffa'?me.place+'°':'Sconfitta') : '';
+  } else body=[...g.seats].sort((a,b)=>a.place-b.place).map(s=>`<span class="place ${s.won?'p1':''}">${s.place}${g.seats.filter(x=>x.place===s.place).length>1?'=':''}</span> ${esc(s.name)}`).join(' &nbsp;');
+  const res = me ? (me.draw?'Pareggio':me.won?'Vittoria':g.format==='ffa'?placeLabel(g,me):'Sconfitta') : '';
   return `<button class="history-item" style="width:100%;text-align:left" data-game="${g.id}"><div class="row"><span class="small muted grow">${fmtDate(g.date)} · ${g.format==='2hg'?'2v2':g.format==='1v1'?'1v1':g.seats.length+' giocatori'} · ${fmtDur(g.durMs)}</span>
     ${me?`<span class="tag ${me.won?'gold':''}">${res}</span>`:''}</div>
     ${me&&me.deckLabel?`<div class="small" style="margin:3px 0">con <b>${esc(me.deckLabel)}</b></div>`:''}<div style="margin-top:4px">${body}</div></button>`;
@@ -1737,7 +1764,7 @@ function gameDetail(id){
   const g=S.games.find(x=>x.id===id); if(!g) return;
   const order = g.draw ? g.seats : [...g.seats].sort((a,b)=>a.place-b.place);
   sheet(`<h2>${FORMATS[g.format]}</h2><p class="small muted" style="margin-top:-6px">${fmtDate(g.date)} · ${fmtDur(g.durMs)} · vita iniziale ${g.startLife||'–'} · ${esc(group(g.groupId)?.name||'')}</p>
-    ${order.map(s=>`<div class="list-item"><span class="place ${s.won?'p1':''}">${g.draw?'=':g.format==='2hg'?(s.won?'V':'S'):s.place+'°'}</span>
+    ${order.map(s=>`<div class="list-item"><span class="place ${s.won?'p1':''}">${g.draw?'=':g.format==='2hg'?(s.won?'V':'S'):placeLabel(g,s)}</span>
       <div class="avatar sm" style="${s.art?`background-image:url('${esc(s.art)}')`:'background:#444'}"></div>
       <span class="grow"><b>${esc(s.name)}</b>${g.format==='2hg'?` <span class="tag">Squadra ${s.team?'B':'A'}</span>`:''}<br>
       <span class="small muted">${esc(s.deckLabel||'senza comandante')} · ⚔ inflitto ${s.cmdDealt||0}</span></span></div>`).join('')}
@@ -1839,7 +1866,7 @@ function viewProfile(v,id){
       <div class="statgrid">
         <div class="stat"><b>${st.games}</b><span>partite</span></div><div class="stat"><b>${st.wins}</b><span>vittorie</span></div>
         <div class="stat"><b>${st.draws}</b><span>pareggi</span></div><div class="stat"><b>${st.games?Math.round(100*st.wins/st.games):0}%</b><span>% vittorie</span></div>
-        <div class="stat"><b>${st.points}</b><span>punti</span></div><div class="stat"><b>${st.placed?(st.placeSum/st.placed).toFixed(1):'–'}</b><span>pos. media</span></div>
+        <div class="stat"><b>${fmtPts(st.points)}</b><span>punti</span></div><div class="stat"><b>${st.placed?(st.placeSum/st.placed).toFixed(1):'–'}</b><span>pos. media</span></div>
         <div class="stat"><b>${st.dealt}</b><span>danno comandante inflitto</span></div><div class="stat"><b>${st.games?(st.dealt/st.games).toFixed(1):'0'}</b><span>inflitto a partita</span></div>
       </div></div>
     <div class="card"><h2>Mazzi</h2>${p.decks.length?p.decks.map(d=>{ const x=deckStat(d); return `<div class="list-item">

@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- Tied places at the end of a game: players knocked out at the same moment (e.g. two at 0 life in the same combat) can finish at the same place with the new "=" button in "Ordine di arrivo", and split the points of the places they cover (3rd and 4th of 4 together: 0.5 each). If the last players standing go out together, it's a draw between them, as in the rules (104.4a), while the others keep their places. Points with decimals are shown as "0,5" in the leaderboards, and the history shows tied places as "3° =".
 - Change seats and table layout during a game: "Posti e disposizione" in the game menu works like the game setup. Drag ≡ to change the turn order (in 2v2, to swap the two teams' sides) and pick another layout; the table updates right away, and life, commander damage, tax and counters stay with each player.
 - Change a player's commander during a game: "Cambia comandante" in the player's details lets you pick another of their decks, search a new commander (a registered player gets it as a new deck) or play without one. Tax and commander damage already marked carry over to the new commander; if the new deck has fewer commanders (e.g. from partners to one), you're asked before the removed one's damage and tax are cleared. The saved game records the new deck.
 
