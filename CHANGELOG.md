@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.6.0 — 2026-12-08
+
 ### Fixed
 - A game whose group was deleted while it was in progress (from the Gruppi tab, or by another device through the shared save) no longer ends up in no group, missing from every group's history but still counted in the overall leaderboard. At the end of the game the app now asks which group to save it in, or lets you create a new one; the "Partita in corso" card says the group was deleted.
 - "Importa backup" no longer replaces the game in progress (or brings back an old one saved in the file) nor this device's settings: only groups, players and saved games come from the file, and the confirmation says so.
