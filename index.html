@@ -219,10 +219,18 @@ svg.board-map text{fill:var(--gold);font-weight:800;text-anchor:middle;dominant-
 .rot-bg{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.72)}
 .rot-box{position:absolute;left:50%;top:50%;overflow-y:auto;padding:16px;background:var(--surface);border-radius:18px;border:1px solid var(--line)}
 .rot-box h2{margin:0;font-size:1.1rem}
-.dmg-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
-.dmg-row .thumb{width:40px;height:40px;border-radius:9px;background-size:cover;background-position:center;flex:none}
-.dmg-row .val{min-width:34px;text-align:center;font-weight:800;font-size:1.15rem;font-variant-numeric:tabular-nums}
-.dmg-row .val.hot{color:var(--red)}
+/* commander damage taken, laid out like a life panel: − and + at the sides, the commander's art in the middle
+   with its name and the damage */
+.dmg-tile{display:flex;align-items:stretch;gap:8px;margin-bottom:8px}
+.dmg-tile .pm{height:auto;min-height:76px;width:52px}
+.dmg-tile .art{flex:1;min-width:0;min-height:76px;position:relative;border-radius:12px;overflow:hidden;background-size:cover;background-position:center 30%;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px 8px;border:1px solid var(--line)}
+.dmg-tile .art::before{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.6),rgba(0,0,0,.3) 50%,rgba(0,0,0,.6))}
+.dmg-tile .nm,.dmg-tile .v{position:relative;max-width:100%;text-shadow:0 1px 6px #000}
+.dmg-tile .nm{font-weight:700;font-size:.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dmg-tile .v{font-size:1.9rem;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.dmg-tile.hot .art{border-color:var(--red)}
+.dmg-tile.hot .v{color:#ffb4b4}
 /* player details in a game: the less used counters, folded under "Altri segnalini" */
 .sd-more{margin-top:8px}
 .sd-more summary{cursor:pointer;color:var(--muted);padding:8px 0;min-height:40px;display:flex;align-items:center;gap:6px;list-style:none}
@@ -270,7 +278,9 @@ svg.board-map text{fill:var(--gold);font-weight:800;text-anchor:middle;dominant-
   .avatar{width:52px;height:52px}
   .avatar.sm{width:36px;height:36px}
   .avatar.lg{width:84px;height:84px}
-  .dmg-row .thumb{width:48px;height:48px}
+  .dmg-tile .art,.dmg-tile .pm{min-height:92px}
+  .dmg-tile .pm{width:60px}
+  .dmg-tile .v{font-size:2.3rem}
   .pm{width:52px;height:52px}
   .counter .pm{width:46px;height:46px}
   .stepper button{width:50px;height:50px}
@@ -1522,9 +1532,10 @@ function seatDetail(i){
       ${s.commanders.length?`<p class="small muted" style="margin:0 0 6px">Tassa del comandante <span class="cr">903.8</span>: si segna dal pannello. Tocca il riquadro «Tassa» ogni volta che lanci il comandante dalla zona di comando, tienilo premuto per togliere un lancio segnato per errore.</p>`:''}
       <div class="row" style="margin:14px 0 4px"><div class="small muted grow">Danno da comandante subìto${teamCmd?' (squadra, house rule)':''} <span class="cr">903.10a</span></div>
         <label class="small"><input type="checkbox" data-alsolife ${S.settings.cmdAlsoLife?'checked':''}> togli anche vita</label></div>
-      ${sources.map(x=>{ const v=host[x.key]||0; return `<div class="dmg-row"><div class="thumb" style="${x.c.art?`background-image:url('${esc(x.c.art)}')`:`background:${x.owner.color}`}"></div>
-        <div class="grow small"><b>${esc(x.c.name)}</b><br><span class="muted">${esc(x.owner.name)}</span></div>
-        <button class="pm" data-cmd="${x.key}" data-d="-1">−</button><span class="val ${v>=lethal?'hot':''}">${v}</span><button class="pm" data-cmd="${x.key}" data-d="1">+</button></div>`; }).join('') || '<p class="small muted">Nessun avversario con comandante.</p>'}
+      ${sources.map(x=>{ const v=host[x.key]||0; return `<div class="dmg-tile ${v>=lethal?'hot':''}">
+        <button class="pm" data-cmd="${x.key}" data-d="-1" aria-label="Togli un danno da ${esc(x.c.name)}">−</button>
+        <div class="art" style="${x.c.art?`background-image:url('${esc(x.c.art)}')`:`background:linear-gradient(135deg,${x.owner.color},#111)`}"><span class="nm">${esc(x.c.name)}</span><span class="v">${v}</span></div>
+        <button class="pm" data-cmd="${x.key}" data-d="1" aria-label="Aggiungi un danno da ${esc(x.c.name)}">+</button></div>`; }).join('') || '<p class="small muted">Nessun avversario con comandante.</p>'}
       <div class="row small" style="margin-top:8px"><span class="grow muted">Danno inflitto dal tuo comandante in questa partita</span><b>${dealtBy(i)}</b></div>
       <div class="small muted" style="margin:14px 0 6px">Segnalini sul giocatore</div>
       <div class="counter${pois>=poisonLethal?' hot':''}"><span class="lbl">Veleno${hg?' (squadra)':''} <span class="muted small">· letale a ${poisonLethal}</span></span><button class="pm" data-pois="-1">−</button><span class="v">${pois}</span><button class="pm" data-pois="1">+</button></div>
