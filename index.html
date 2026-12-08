@@ -332,7 +332,7 @@ const lethalFor = life => S.settings.cmdLethal || autoLethal(life);
 /* board layouts, chosen when creating a game; ok(n) = available for n panels */
 const LAYOUTS = {ends:{l:'Fronte a fronte', ok:n=>n<=6}, around:{l:'Tutto intorno', ok:n=>n>=4},
   sides:{l:'Ai lati', ok:n=>n>=3}};
-const FORMATS = {'1v1':'1 contro 1', ffa:'Tutti contro tutti', '2hg':'2v2 Two-Headed Giant'};
+const FORMATS = {'1v1':'1 contro 1', ffa:'TCT', '2hg':'2v2 Two-Headed Giant'};
 const COUNTERS = [ // segnalini e designazioni che stanno sul giocatore, non sul campo
   {k:'energia', l:'Energia'}, {k:'esperienza', l:'Esperienza'}, {k:'rad', l:'Rad', cr:'122.1i'},
   {k:'velocita', l:'Velocità', max:4, cr:'702.179'}, {k:'anello', l:'Tentazioni dell’Anello', cr:'701.54'}];
@@ -1745,7 +1745,7 @@ function rankTable(st){
 const fmtPts = x => (Math.round(x*10)/10).toLocaleString('it-IT');
 /* "3°", or "3° =" when someone else finished at the same place */
 const placeLabel = (g,s) => s.place+'°'+(g.seats.filter(x=>x.place===s.place).length>1?' =':'');
-const RANK_NOTE = `<p class="small muted">Pt = avversari battuti. Tutti contro tutti: 1° su 4 = 3 punti, 2° = 2, 3° = 1, ultimo = 0. Chi esce nello stesso momento finisce a pari merito e si divide i punti di quelle posizioni (3° e 4° insieme = 0,5 a testa; i primi a pari merito pareggiano). 1v1: chi vince prende 1 punto. 2v2: la squadra vincente prende 2 punti a testa. Pareggio di tutta la partita: 0 punti. P = partite, V = vittorie, Pa = pareggi. Gli ospiti non entrano in classifica.</p>`;
+const RANK_NOTE = `<p class="small muted">Pt = avversari battuti. TCT: 1° su 4 = 3 punti, 2° = 2, 3° = 1, ultimo = 0. Chi esce nello stesso momento finisce a pari merito e si divide i punti di quelle posizioni (3° e 4° insieme = 0,5 a testa; i primi a pari merito pareggiano). 1v1: chi vince prende 1 punto. 2v2: la squadra vincente prende 2 punti a testa. Pareggio di tutta la partita: 0 punti. P = partite, V = vittorie, Pa = pareggi. Gli ospiti non entrano in classifica.</p>`;
 function historyItem(g,focusPid){
   const me = focusPid ? g.seats.find(s=>s.pid===focusPid) : null;
   let body;
@@ -1805,7 +1805,7 @@ function viewGroup(v,id){
   const gr=group(id); if(!gr){ nav.stack.pop(); return render(); }
   setTitle(gr.name);
   const games=gamesWhere({groupId:id, format:groupFilter}).slice().reverse();
-  v.innerHTML=`<div class="seg" style="margin-bottom:12px" id="gf">${['all','1v1','ffa','2hg'].map(f=>`<button data-f="${f}" class="${groupFilter===f?'on':''}">${f==='all'?'Tutte':f==='ffa'?'Tutti c. tutti':f==='2hg'?'2v2':'1v1'}</button>`).join('')}</div>
+  v.innerHTML=`<div class="seg" style="margin-bottom:12px" id="gf">${['all','1v1','ffa','2hg'].map(f=>`<button data-f="${f}" class="${groupFilter===f?'on':''}">${f==='all'?'Tutte':f==='ffa'?'TCT':f==='2hg'?'2v2':'1v1'}</button>`).join('')}</div>
     <div class="card"><h2>Classifica</h2>${rankTable(statsFor({groupId:id, format:groupFilter}))}</div>${RANK_NOTE}
     <div class="card"><h2>Storico</h2>${games.length?games.map(g=>historyItem(g)).join(''):'<p class="muted small">Nessuna partita.</p>'}</div>
     <div class="card"><h2>Membri</h2>${gr.members.map(pid=>{ const p=player(pid); if(!p) return ''; return `<div class="list-item">${avatarHtml(p,'sm')}<span class="grow"><b>${esc(p.name)}</b></span><button class="btn" data-rm="${pid}">Togli</button></div>`; }).join('')||'<p class="small muted">Nessun membro.</p>'}
@@ -2063,7 +2063,7 @@ function viewSettings(v){
   const step=(k,lbl)=>`<label class="fld">${lbl}</label><div class="stepper"><button data-st="${k}" data-d="-1">−</button><b>${s[k]}</b><button data-st="${k}" data-d="1">+</button></div>`;
   const ref=k=>` <span class="muted">(riferimento: ${REF_LIFE[k]})</span>`;
   v.innerHTML=`<div class="card"><h2>Vita iniziale proposta</h2><p class="small muted" style="margin-top:-6px">Si può sempre cambiare a inizio partita. Tra parentesi il valore di riferimento.</p>
-    ${step('life1v1','1 contro 1'+ref('life1v1'))}${step('ffaLife','Tutti contro tutti'+ref('ffaLife'))}${step('hgLife','2v2, per squadra'+ref('hgLife'))}</div>
+    ${step('life1v1','1 contro 1'+ref('life1v1'))}${step('ffaLife','TCT'+ref('ffaLife'))}${step('hgLife','2v2, per squadra'+ref('hgLife'))}</div>
   <div class="card"><h2>Partita</h2>
     <label class="row"><input type="checkbox" id="ka" ${s.keepAwake?'checked':''}> Schermo sempre acceso durante la partita</label>
   </div>
