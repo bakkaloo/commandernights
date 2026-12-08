@@ -7,6 +7,7 @@
 - Change a player's commander during a game: "Cambia comandante" in the player's details lets you pick another of their decks, search a new commander (a registered player gets it as a new deck) or play without one. Tax and commander damage already marked carry over to the new commander; if the new deck has fewer commanders (e.g. from partners to one), you're asked before the removed one's damage and tax are cleared. The saved game records the new deck.
 
 ### Changed
+- In a player's details during a game, poison stays always visible with its lethal threshold (10, or 15 per team in 2v2) and turns red when reached; energy, experience, rad, speed and the Ring's temptations are grouped under "Altri segnalini", which shows how many are in use and opens by itself when one is.
 - In the game menu, "Dadi" is replaced by "Chi inizia": it shows who won the roll for who starts and everyone's d20, and "Mostra sul tavolo" shows the result on the panels again. If the roll was skipped at the start, you can do it from here. The result stays saved with the game in progress, also after leaving and resuming it.
 - Card search and keywords moved into the game: "Consulta carte e parole chiave" in the game menu opens a panel over the table with two tabs, "Carte" (Scryfall search, Oracle text, legality and rulings) and "Parole chiave". The game stays as it is underneath. ↻ turns the panel toward any side of the table, and reopening it brings back the last search, card and tab.
 

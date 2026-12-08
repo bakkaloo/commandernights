@@ -223,6 +223,15 @@ svg.board-map text{fill:var(--gold);font-weight:800;text-anchor:middle;dominant-
 .dmg-row .thumb{width:40px;height:40px;border-radius:9px;background-size:cover;background-position:center;flex:none}
 .dmg-row .val{min-width:34px;text-align:center;font-weight:800;font-size:1.15rem;font-variant-numeric:tabular-nums}
 .dmg-row .val.hot{color:var(--red)}
+/* player details in a game: the less used counters, folded under "Altri segnalini" */
+.sd-more{margin-top:8px}
+.sd-more summary{cursor:pointer;color:var(--muted);padding:8px 0;min-height:40px;display:flex;align-items:center;gap:6px;list-style:none}
+.sd-more summary::-webkit-details-marker{display:none}
+.sd-more summary::before{content:'▸';width:1em}
+.sd-more[open] summary::before{content:'▾'}
+.sd-more .counter-grid{margin-top:4px}
+.counter.hot{border-color:var(--red)}
+.counter.hot .v{color:var(--red)}
 .pm{width:44px;height:44px;flex:none;border-radius:10px;background:var(--surface2);border:1px solid var(--line);font-size:1.3rem;font-weight:700}
 .counter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
 .counter{min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:8px;display:flex;align-items:center;gap:6px}
@@ -1503,8 +1512,11 @@ function seatDetail(i){
     (o.commanders.length?o.commanders:[{name:'Comandante di '+o.name,art:''}]).forEach((c,ci)=>sources.push({key:`${j}:${ci}`,c,owner:o})); });
   const poisonPath = hg ? ['teams',s.team,'poison'] : ['seats',i,'poison'];
   const cmdPath = teamCmd ? ['teams',s.team,'cmd'] : ['seats',i,'cmd'];
+  const poisonLethal = hg ? 15 : 10;
+  let moreOpen = COUNTERS.some(c=>s.counters[c.k]>0);   // "Altri segnalini" starts open only if one is in use
   const draw=(el,close)=>{
     const host=cmdHostOf(i); const pois=unitTarget(u).poison; const st=el.scrollTop;
+    const usedCounters=COUNTERS.filter(c=>s.counters[c.k]>0).length;
     el.innerHTML=`<div class="row" style="margin-bottom:10px"><h2 class="grow">${esc(s.name)}${hg?` <span class="tag">Squadra ${s.team?'B':'A'}</span>`:''}</h2><button class="btn" data-close>Chiudi</button></div>
       <div class="row" style="margin:12px 0 10px;padding-top:12px;border-top:1px solid var(--line)"><span class="grow small muted">${esc(s.deckLabel||'Senza comandante')}</span><button class="btn" data-chcmd>Cambia comandante</button></div>
       ${s.commanders.length?`<p class="small muted" style="margin:0 0 6px">Tassa del comandante <span class="cr">903.8</span>: si segna dal pannello. Tocca il riquadro «Tassa» ogni volta che lanci il comandante dalla zona di comando, tienilo premuto per togliere un lancio segnato per errore.</p>`:''}
@@ -1515,14 +1527,15 @@ function seatDetail(i){
         <button class="pm" data-cmd="${x.key}" data-d="-1">−</button><span class="val ${v>=lethal?'hot':''}">${v}</span><button class="pm" data-cmd="${x.key}" data-d="1">+</button></div>`; }).join('') || '<p class="small muted">Nessun avversario con comandante.</p>'}
       <div class="row small" style="margin-top:8px"><span class="grow muted">Danno inflitto dal tuo comandante in questa partita</span><b>${dealtBy(i)}</b></div>
       <div class="small muted" style="margin:14px 0 6px">Segnalini sul giocatore</div>
-      <div class="counter-grid">
-        <div class="counter"><span class="lbl">Veleno${hg?' (squadra)':''}</span><button class="pm" data-pois="-1">−</button><span class="v">${pois}</span><button class="pm" data-pois="1">+</button></div>
-        ${COUNTERS.map(c=>`<div class="counter"><span class="lbl">${c.l}</span><button class="pm" data-ctr="${c.k}" data-d="-1">−</button><span class="v">${s.counters[c.k]||0}</span><button class="pm" data-ctr="${c.k}" data-d="1">+</button></div>`).join('')}
-      </div>
+      <div class="counter${pois>=poisonLethal?' hot':''}"><span class="lbl">Veleno${hg?' (squadra)':''} <span class="muted small">· letale a ${poisonLethal}</span></span><button class="pm" data-pois="-1">−</button><span class="v">${pois}</span><button class="pm" data-pois="1">+</button></div>
+      <details class="sd-more" ${moreOpen?'open':''}><summary class="small">Altri segnalini${usedCounters?` <span class="tag gold">${usedCounters} in uso</span>`:''}</summary>
+        <div class="counter-grid">${COUNTERS.map(c=>`<div class="counter"><span class="lbl">${c.l}${c.max?` <span class="muted small">(max ${c.max})</span>`:''}</span><button class="pm" data-ctr="${c.k}" data-d="-1">−</button><span class="v">${s.counters[c.k]||0}</span><button class="pm" data-ctr="${c.k}" data-d="1">+</button></div>`).join('')}</div>
+      </details>
       ${hg?'':`<button class="btn block ${s.out?'':'danger'}" style="margin-top:12px" data-out>${s.out?'Rientra in partita (errore)':'Eliminato'}</button>`}`;
     el.scrollTop=st;   // redrawn after every tap: stay where the player was
     el.querySelector('[data-close]').onclick=close;
     el.querySelector('[data-chcmd]').onclick=()=>{ close(); changeCommander(i); };
+    el.querySelector('.sd-more').ontoggle=e=>{ moreOpen=e.target.open; };
     el.querySelector('[data-alsolife]').onchange=e=>{ S.settings.cmdAlsoLife=e.target.checked; save(); };
     el.querySelectorAll('[data-cmd]').forEach(b=>b.onclick=()=>{ const k=b.dataset.cmd, d=+b.dataset.d; if((host[k]||0)+d<0) return;
       add([...cmdPath,k],d); if(S.settings.cmdAlsoLife) add(lifePath(u),-d); refreshAll(); draw(el,close); });
