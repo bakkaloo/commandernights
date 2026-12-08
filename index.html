@@ -1529,9 +1529,7 @@ function seatDetail(i){
     const usedCounters=COUNTERS.filter(c=>s.counters[c.k]>0).length;
     el.innerHTML=`<div class="row" style="margin-bottom:10px"><h2 class="grow">${esc(s.name)}${hg?` <span class="tag">Squadra ${s.team?'B':'A'}</span>`:''}</h2><button class="btn" data-close>Chiudi</button></div>
       <div class="row" style="margin:12px 0 10px;padding-top:12px;border-top:1px solid var(--line)"><span class="grow small muted">${esc(s.deckLabel||'Senza comandante')}</span><button class="btn" data-chcmd>Cambia comandante</button></div>
-      ${s.commanders.length?`<p class="small muted" style="margin:0 0 6px">Tassa del comandante <span class="cr">903.8</span>: si segna dal pannello. Tocca il riquadro «Tassa» ogni volta che lanci il comandante dalla zona di comando, tienilo premuto per togliere un lancio segnato per errore.</p>`:''}
-      <div class="row" style="margin:14px 0 4px"><div class="small muted grow">Danno da comandante subìto${teamCmd?' (squadra, house rule)':''} <span class="cr">903.10a</span></div>
-        <label class="small"><input type="checkbox" data-alsolife ${S.settings.cmdAlsoLife?'checked':''}> togli anche vita</label></div>
+      <div class="small muted" style="margin:14px 0 6px">Danno da comandante subìto${teamCmd?' (squadra)':''}</div>
       ${sources.map(x=>{ const v=host[x.key]||0; return `<div class="dmg-tile ${v>=lethal?'hot':''}">
         <button class="pm" data-cmd="${x.key}" data-d="-1" aria-label="Togli un danno da ${esc(x.c.name)}">−</button>
         <div class="art" style="${x.c.art?`background-image:url('${esc(x.c.art)}')`:`background:linear-gradient(135deg,${x.owner.color},#111)`}"><span class="nm">${esc(x.c.name)}</span><span class="v">${v}</span></div>
@@ -1547,7 +1545,6 @@ function seatDetail(i){
     el.querySelector('[data-close]').onclick=close;
     el.querySelector('[data-chcmd]').onclick=()=>{ close(); changeCommander(i); };
     el.querySelector('.sd-more').ontoggle=e=>{ moreOpen=e.target.open; };
-    el.querySelector('[data-alsolife]').onchange=e=>{ S.settings.cmdAlsoLife=e.target.checked; save(); };
     el.querySelectorAll('[data-cmd]').forEach(b=>b.onclick=()=>{ const k=b.dataset.cmd, d=+b.dataset.d; if((host[k]||0)+d<0) return;
       add([...cmdPath,k],d); if(S.settings.cmdAlsoLife) add(lifePath(u),-d); refreshAll(); draw(el,close); });
     el.querySelectorAll('[data-pois]').forEach(b=>b.onclick=()=>{ const d=+b.dataset.pois; if(pois+d<0) return; add(poisonPath,d); refreshUnit(u); draw(el,close); });
@@ -2041,14 +2038,18 @@ function viewSettings(v){
   v.innerHTML=`<div class="card"><h2>Vita iniziale proposta</h2><p class="small muted" style="margin-top:-6px">Si può sempre cambiare a inizio partita. Tra parentesi il valore di riferimento.</p>
     ${step('life1v1','1 contro 1'+ref('life1v1'))}${step('ffaLife','Tutti contro tutti'+ref('ffaLife'))}${step('hgLife','2v2, per squadra'+ref('hgLife'))}</div>
   <div class="card"><h2>Partita</h2>
-    <label class="fld" style="margin-top:0">Danno da comandante nel 2v2</label><div class="seg" id="cm"><button data-v="player" class="${s.hgCmdMode==='player'?'on':''}">Per giocatore</button><button data-v="team" class="${s.hgCmdMode==='team'?'on':''}">Per squadra</button></div>
-    <p class="small muted">"Per giocatore" segue 903.10a e 810.9: ognuno conta il danno subìto e chi arriva alla soglia fa perdere la squadra. "Per squadra" è una house rule.</p>
-    <label class="fld">Soglia danno da comandante <span class="muted">(riferimento: 21)</span></label>
+    <label class="row"><input type="checkbox" id="ka" ${s.keepAwake?'checked':''}> Schermo sempre acceso durante la partita</label>
+  </div>
+  <div class="card"><h2>Danno da comandante</h2>
+    <p class="small muted" style="margin-top:-6px"><span class="cr">903.10a</span>Chi subisce 21 o più danni da combattimento dallo stesso comandante nel corso della partita perde. Con i partner ogni comandante si conta a parte <span class="cr">702.124d</span>.</p>
+    <label class="fld">Soglia <span class="muted">(riferimento: 21)</span></label>
     <label class="row"><input type="checkbox" id="lauto" ${s.cmdLethal?'':'checked'}> Automatica: metà della vita iniziale + 1</label>
     ${s.cmdLethal ? `<div class="stepper" style="margin-top:8px"><button data-st="cmdLethal" data-d="-1">−</button><b>${s.cmdLethal}</b><button data-st="cmdLethal" data-d="1">+</button></div>`
-      : `<p class="small muted">Con ${s.ffaLife} di vita la soglia è ${autoLethal(s.ffaLife)}; con 40 è 21. Si calcola sulla vita scelta a inizio partita.</p>`}
-    <label class="row" style="margin-top:12px"><input type="checkbox" id="ka" ${s.keepAwake?'checked':''}> Schermo sempre acceso durante la partita</label>
-    <label class="row" style="margin-top:8px"><input type="checkbox" id="al" ${s.cmdAlsoLife?'checked':''}> Il danno da comandante toglie anche vita</label>
+      : `<p class="small muted">Con ${s.ffaLife} di vita la soglia è ${autoLethal(s.ffaLife)}${s.ffaLife!==40?'; con 40 è 21':''}. Si calcola sulla vita scelta a inizio partita.</p>`}
+    <label class="row" style="margin-top:12px"><input type="checkbox" id="al" ${s.cmdAlsoLife?'checked':''}> Il danno da comandante toglie anche vita</label>
+    <p class="small muted">È danno da combattimento, quindi fa perdere anche punti vita <span class="cr">120.3a</span>. Disattivalo solo se segnate la vita a parte.</p>
+    <label class="fld">Nel 2v2</label><div class="seg" id="cm"><button data-v="player" class="${s.hgCmdMode==='player'?'on':''}">Per giocatore</button><button data-v="team" class="${s.hgCmdMode==='team'?'on':''}">Per squadra</button></div>
+    <p class="small muted">"Per giocatore" segue 903.10a e 810.9: ognuno conta il danno subìto e chi arriva alla soglia fa perdere la squadra. "Per squadra" è una house rule: il danno dei compagni si somma.</p>
   </div>
   ${syncCardHtml()}
   <div class="card"><h2>Backup su file</h2>
