@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- A game whose group was deleted while it was in progress (from the Gruppi tab, or by another device through the shared save) no longer ends up in no group, missing from every group's history but still counted in the overall leaderboard. At the end of the game the app now asks which group to save it in, or lets you create a new one; the "Partita in corso" card says the group was deleted.
+
 ### Added
 - Tied places at the end of a game: players knocked out at the same moment (e.g. two at 0 life in the same combat) can finish at the same place with the new "=" button in "Ordine di arrivo", and split the points of the places they cover (3rd and 4th of 4 together: 0.5 each). If the last players standing go out together, it's a draw between them, as in the rules (104.4a), while the others keep their places. Points with decimals are shown as "0,5" in the leaderboards, and the history shows tied places as "3° =".
 - Change seats and table layout during a game: "Posti e disposizione" in the game menu works like the game setup. Drag ≡ to change the turn order (in 2v2, to swap the two teams' sides) and pick another layout; the table updates right away, and life, commander damage, tax and counters stay with each player.

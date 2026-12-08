@@ -977,7 +977,7 @@ function viewHome(v){
   const g=S.current;
   let html='';
   if(g){
-    html+=`<div class="card"><h2>Partita in corso</h2><p class="muted small">${FORMATS[g.format]} · ${esc(group(g.groupId)?.name||'')} · ${fmtDur(Date.now()-g.start)} · ${g.seats.map(s=>esc(s.name)).join(', ')}</p>
+    html+=`<div class="card"><h2>Partita in corso</h2><p class="muted small">${FORMATS[g.format]} · ${group(g.groupId) ? esc(group(g.groupId).name) : 'gruppo eliminato: lo sceglierai a fine partita'} · ${fmtDur(Date.now()-g.start)} · ${g.seats.map(s=>esc(s.name)).join(', ')}</p>
       <div class="row"><button class="btn primary grow" id="resume">Riprendi</button><button class="btn danger" id="abandon">Annulla partita</button></div></div>`;
   }
   html+=`<div class="card"><h2>Nuova partita</h2>
@@ -1730,7 +1730,22 @@ function endGameSheet(){
   };
   sheet('',draw);
 }
+/* The game's group can be deleted while the game is in progress (from the Gruppi tab after "Esci", or by
+   another device through the shared save): the result would then belong to no group. Ask where to save it. */
+function chooseGameGroup(then){
+  sheet(`<h2>In quale gruppo salvare la partita?</h2>
+    <p class="small muted" style="margin-top:-6px">Il gruppo di questa partita è stato eliminato${syncOn()?', anche da un altro dispositivo':''}. Scegline un altro, o creane uno nuovo.</p>
+    ${S.groups.map(gr=>`<button class="list-item" style="width:100%" data-g="${gr.id}"><span class="grow" style="text-align:left"><b>${esc(gr.name)}</b></span>${CHEVRON}</button>`).join('')}
+    <button class="btn block" style="margin-top:10px" data-new>+ Nuovo gruppo</button>`,(el,close)=>{
+    const use=gr=>{ if(!gr || !G) return;
+      G.groupId=gr.id; G.seats.forEach(s=>{ if(s.pid && player(s.pid) && !gr.members.includes(s.pid)) gr.members.push(s.pid); });   // like startGame
+      save(true); then(); };
+    el.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{ close(); use(group(b.dataset.g)); });
+    el.querySelector('[data-new]').onclick=()=>{ close(); editGroup(null, use); };
+  });
+}
 function finishGame(res){
+  if(!group(G.groupId)) return chooseGameGroup(()=>finishGame(res));
   const n=G.seats.length;
   const rec={id:G.id, groupId:G.groupId, date:new Date(G.start).toISOString(), format:G.format, mode:G.format==='2hg'?'2hg':'ffa',
     durMs:Date.now()-G.start, startLife:G.startLife, draw:!!res.draw,
