@@ -403,6 +403,9 @@ function migrate(s){
   }
   if(s.current){
     if(!Object.hasOwn(LAYOUTS, s.current.layout)) s.current.layout = s.settings.layout;
+    // seat order on the board (added in 0.6): a permutation of the units, otherwise the original order
+    const nu = s.current.format==='2hg' ? 2 : s.current.seats.length, o = arr(s.current.order);
+    if(o.length!==nu || new Set(o).size!==nu || o.some(x=>!Number.isInteger(x) || x<0 || x>=nu)) s.current.order=[...Array(nu).keys()];
     delete s.current.view;   // seat order/orientation from v0.3.0, replaced by the layout chosen at setup
   }
   return s;
@@ -1022,7 +1025,7 @@ function paintSeating(box){
   box.querySelector('#shuf').onclick = hg ? ()=>drawTeams(box)
     : ()=>{ for(let i=n-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); if(i!==j) swapUnits(i,j); } paintSeating(box); };
   box.querySelectorAll('[data-slot]').forEach(b=>b.onclick=e=>{ if(!e.target.closest('.drag')) pickSeat(+b.dataset.slot); });
-  bindSeatDrag(box);
+  bindSeatDrag(box, (from,to)=>{ setup.seats.splice(to,0,setup.seats.splice(from,1)[0]); paintSeating(box); });
 }
 /* 2v2 team draw: the four players are shuffled into new teams (and seats); the result is applied at once,
    the sheet only animates it: names shake in the "urn", then fly one by one into team A / team B. */
@@ -1062,8 +1065,9 @@ function drawTeams(box){
     setTimeout(finish, 1100+order.length*700+300);
   });
 }
-/* drag & drop of the seat rows by their ≡ handle (pointer events: works with touch, mouse and pen) */
-function bindSeatDrag(box){
+/* drag & drop of the seat rows by their ≡ handle (pointer events: works with touch, mouse and pen).
+   onMove(from, to) applies the new order; used by the game setup and by "Posti e disposizione" in a game. */
+function bindSeatDrag(box, onMove){
   const rows=[...box.querySelectorAll('.slot[data-slot]')];
   rows.forEach(row=>{
     const h=row.querySelector('.drag');
@@ -1085,7 +1089,7 @@ function bindSeatDrag(box){
       const end=()=>{
         h.removeEventListener('pointermove',move); h.removeEventListener('pointerup',end); h.removeEventListener('pointercancel',end);
         rows.forEach(r=>{ r.style.transform=''; r.classList.remove('dragging'); });
-        if(to!==from){ setup.seats.splice(to,0,setup.seats.splice(from,1)[0]); paintSeating(box); }
+        if(to!==from) onMove(from, to);
       };
       h.addEventListener('pointermove',move); h.addEventListener('pointerup',end); h.addEventListener('pointercancel',end);
     });
@@ -1186,7 +1190,7 @@ function startGame(){
   S.lastGroup=gr.id;
   S.settings.layout=setup.layout;   // remembered for the next game
   S.current={id:uid(), format:setup.format, groupId:gr.id, start:Date.now(), startLife:setup.life, seats,
-    layout:layoutFam(setup.layout, setupUnits()),
+    layout:layoutFam(setup.layout, setupUnits()), order:[...Array(setupUnits()).keys()],
     teams: setup.format==='2hg' ? [{life:setup.life,poison:0,cmd:{}},{life:setup.life,poison:0,cmd:{}}] : null,
     firstRoll:null, outSeq:0, rules:{lethal:lethalFor(setup.life), hgCmdMode:S.settings.hgCmdMode}};
   save(true);
@@ -1311,11 +1315,16 @@ function slotsFor(fam, n){
   return {fam, cells:out, cx, cy};
 }
 function layout(){ return slotsFor(G.layout, unitCount()).cells; }
+/* G.order[k] = unit (player, or team in 2v2) sitting at place k of the layout. Only the board uses it:
+   everything else (commander damage, roll, teams) keeps the unit index, so seats can move mid-game. */
+function seatOrder(){ const n=unitCount(); return arr(G.order).length===n ? G.order : [...Array(n).keys()]; }
+function posOf(u){ return Math.max(0, seatOrder().indexOf(u)); }
 function drawBoard(){
   if(!G) return;
-  const b=$('#board'); const L=layout(); b.innerHTML='';
+  const b=$('#board'); const L=layout(), order=seatOrder(); b.innerHTML='';
   const W=b.clientWidth, H=b.clientHeight; b._drawn=W+'x'+H;
-  L.forEach((r,u)=>{
+  L.forEach((r,k)=>{
+    const u=order[k];
     const p=document.createElement('div'); p.className='panel';
     Object.assign(p.style,{left:r.x+'%',top:r.y+'%',width:r.w+'%',height:r.h+'%'});
     const pw=W*r.w/100-6, ph=H*r.h/100-6; const side=(r.r===90||r.r===270);
@@ -1520,7 +1529,7 @@ function seatDetail(i){
       const nv=(s.counters[k]||0)+d; if(nv<0 || (c.max && nv>c.max)) return; s.counters[k]=nv; save(); draw(el,close); });
     const ob=el.querySelector('[data-out]'); if(ob) ob.onclick=()=>{ toggleOut(i); close(); };
   };
-  rotSheet(layout()[u].r, draw);
+  rotSheet(layout()[posOf(u)].r, draw);
 }
 function toggleOut(i){
   const s=G.seats[i];
@@ -1535,15 +1544,52 @@ function toggleOut(i){
 function gameMenu(){
   sheet(`<h2>${FORMATS[G.format]} · ${fmtDur(Date.now()-G.start)}</h2>
     <button class="btn block" data-a="consult">🔍 Consulta carte e parole chiave</button>
+    <button class="btn block" style="margin-top:8px" data-a="seats">🪑 Posti e disposizione</button>
     <button class="btn block" style="margin-top:8px" data-a="roll">🎲 Chi inizia${G.firstRoll?': '+esc(unitName(G.firstRoll.win)):''}</button>
     <button class="btn primary block" style="margin-top:8px" data-a="end">Fine partita</button>
     <button class="btn block" style="margin-top:8px" data-a="exit">Esci (la partita resta salvata)</button>`,(el,close)=>{
     el.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{ close(); const a=b.dataset.a;
       if(a==='consult') consultSheet();
+      if(a==='seats') seatsSheet();
       if(a==='roll') firstRollSheet();
       if(a==='end') endGameSheet();
       if(a==='exit') closeGame(); });
   });
+}
+/* seat order and table layout during a game, like in the game setup. Every change is applied to the
+   board right away (visible behind the sheet); life, damage and counters stay with their player. */
+function seatsSheet(){
+  stopHold();
+  sheet(`<div id="seatsBox"></div><button class="btn primary block" style="margin-top:12px" data-x>Fatto</button>`,(el,close)=>{
+    el.querySelector('[data-x]').onclick=close;
+    paintGameSeating(el.querySelector('#seatsBox'));
+  });
+}
+function paintGameSeating(box){
+  const n=unitCount(), fam=layoutFam(G.layout,n), hg=G.format==='2hg', order=seatOrder();
+  const opts=Object.keys(LAYOUTS).filter(f=>LAYOUTS[f].ok(n));
+  const label=(k,w,h,r)=>`<text class="n" font-size="${Math.min(w,h)*0.5}" transform="rotate(${-r})">${hg?(order[k]?'B':'A'):k+1}</text>`;
+  const row=(u,k)=>{
+    const ss=seatsOfUnit(u).map(i=>G.seats[i]), s=ss[0], art=s.commanders[0]?.art;
+    const av = art ? `<div class="avatar" style="background-image:url('${esc(art)}')"></div>`
+      : `<div class="avatar" style="background:${s.color}">${esc((hg?(u?'B':'A'):s.name||'?').slice(0,1).toUpperCase())}</div>`;
+    const title = hg ? `Squadra ${u?'B':'A'}` : s.name;
+    const sub = hg ? ss.map(x=>x.name).join(' e ') : (s.deckLabel || 'nessun comandante');
+    return `<div class="slot" data-slot="${k}"><span class="num">${hg?(u?'B':'A'):k+1}</span>${av}
+      <span class="grow" style="text-align:left"><b>${esc(title)}</b>${!hg&&s.out?' <span class="tag">eliminato</span>':''}<br><span class="small muted">${esc(sub)}</span></span>
+      <span class="drag" aria-label="Trascina per cambiare posto"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg></span></div>`;
+  };
+  box.innerHTML=`<h2>Posti e disposizione</h2>
+    <label class="fld" style="margin-top:0">Disposizione al tavolo</label>
+    <div class="lay-opts">${opts.map(f=>`<button data-lay="${f}" class="${f===fam?'on':''}" aria-pressed="${f===fam}">${boardSvg(f,n,personGlyph)}<span>${LAYOUTS[f].l}</span></button>`).join('')}</div>
+    <label class="fld">Ordine dei giocatori</label>
+    <div class="seat-head"><div class="seatmap">${boardSvg(fam,n,label,1.4)}</div>
+      <div class="grow"><p class="small muted" style="margin:0">${hg ? 'Ogni squadra siede dal lato della sua lettera. Trascina <b>≡</b> per scambiare i lati.'
+        : 'Il numero è il posto sulla mappa: si gira in senso orario, come l’ordine di turno. Trascina <b>≡</b> per cambiare l’ordine.'}
+        Il tavolo si aggiorna subito; vita, danni e segnalini restano a ogni giocatore.</p></div></div>
+    ${order.map(row).join('')}`;
+  box.querySelectorAll('[data-lay]').forEach(b=>b.onclick=()=>{ G.layout=b.dataset.lay; save(); drawBoard(); paintGameSeating(box); });
+  bindSeatDrag(box, (from,to)=>{ const o=[...order]; o.splice(to,0,o.splice(from,1)[0]); G.order=o; save(); drawBoard(); paintGameSeating(box); });
 }
 
 /* ---------- fine partita ---------- */

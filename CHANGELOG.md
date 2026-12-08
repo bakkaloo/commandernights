@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- Change seats and table layout during a game: "Posti e disposizione" in the game menu works like the game setup. Drag ≡ to change the turn order (in 2v2, to swap the two teams' sides) and pick another layout; the table updates right away, and life, commander damage, tax and counters stay with each player.
+
 ### Changed
 - In the game menu, "Dadi" is replaced by "Chi inizia": it shows who won the roll for who starts and everyone's d20, and "Mostra sul tavolo" shows the result on the panels again. If the roll was skipped at the start, you can do it from here. The result stays saved with the game in progress, also after leaving and resuming it.
 - Card search and keywords moved into the game: "Consulta carte e parole chiave" in the game menu opens a panel over the table with two tabs, "Carte" (Scryfall search, Oracle text, legality and rulings) and "Parole chiave". The game stays as it is underneath. ↻ turns the panel toward any side of the table, and reopening it brings back the last search, card and tab.
