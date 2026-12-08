@@ -2180,9 +2180,14 @@ function importBackup(f){
   r.onload=()=>{ let d;
     try{ const raw=JSON.parse(r.result); if(!Array.isArray(raw.players)||!Array.isArray(raw.games)) throw 0; d=migrate(raw); }
     catch(e){ toast('File di backup non valido'); return; }
-    confirmSheet(`Importare ${d.players.length} giocatori e ${d.games.length} partite? I dati attuali di questo dispositivo verranno sostituiti`
-      + (syncOn() ? ', anche nel salvataggio condiviso con gli amici.' : '.'),'Importa',()=>{
-      S=d; setup=null; save(true); toast('Backup importato'); render(); }); };
+    // only players, groups and saved games come from the file: the game in progress and the settings of this
+    // device stay (the file may hold an old game in progress, which would replace the one being played)
+    const nn=(n,one,many)=>`${n} ${n===1?one:many}`;
+    confirmSheet(`Importare ${nn(d.groups.length,'gruppo','gruppi')}, ${nn(d.players.length,'giocatore','giocatori')} e ${nn(d.games.length,'partita','partite')}? Quelli attuali di questo dispositivo verranno sostituiti`
+      + (syncOn() ? ', anche nel salvataggio condiviso con gli amici' : '') + '. La partita in corso e le impostazioni restano.','Importa',()=>{
+      S.players=d.players; S.groups=d.groups; S.games=d.games;
+      if(!group(S.lastGroup)) S.lastGroup = group(d.lastGroup) ? d.lastGroup : null;
+      setup=null; save(true); toast('Backup importato'); render(); }); };
   r.readAsText(f);
 }
 
