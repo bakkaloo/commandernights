@@ -8,6 +8,7 @@
 
 ### Removed
 - The "Carte" and "Regole" tabs at the bottom of the app. Card search and keywords are now in the game menu (see above); the rules summaries (Commander, Two-Headed Giant, counters, state-based actions, turn structure) are gone, including the note on the group's 2v2 house rules.
+- Monarca, Iniziativa and Benedizione della città are gone from each player's details, together with their ♛ ◆ ✦ marks on the panels.
 - "Minaccia" (the target marking a player as the threat) and "Infamata" (recording the annoying cards someone drew) are gone from the game menu, from the game history and from player profiles, together with the "infamate" stat and the "Carte infami più tirate" list. The general dice (D4–D20) are gone too.
 
 ## v0.5.1 — 2026-12-08

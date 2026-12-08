@@ -249,8 +249,6 @@ svg.board-map text{fill:var(--gold);font-weight:800;text-anchor:middle;dominant-
 .stat{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:8px;text-align:center}
 .stat b{display:block;font-size:1.25rem}
 .stat span{font-size:.76rem;color:var(--muted)}
-.toggle{min-height:44px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;font-weight:600;font-size:.88rem}
-.toggle.on{border-color:var(--gold);color:var(--gold)}
 .tag .x{min-width:28px;min-height:28px;margin:-6px -6px -6px 2px;font-size:.9rem}
 
 /* ---------- tablet (e.g. iPad 10th gen: 820×1180 pt) ---------- */
@@ -329,7 +327,7 @@ function load(){
 const RX_HEX=/^#[0-9a-f]{3,8}$/i, RX_ID=/^[\w-]{1,64}$/, RX_IMG=/^https:\/\/cards\.scryfall\.io\/[\w\/.?=&-]+$/;
 const ID_KEYS=new Set(['id','pid','deckId','groupId','sfid','lastGroup']);
 const NUM_KEYS=new Set(['v','life','poison','place','points','bracket','startLife','start','durMs','cmdDealt','outSeq','outAt','t',
-  'team','monarch','initiative','lethal','life1v1','ffaLife','hgLife','cmdLethal']);
+  'team','lethal','life1v1','ffaLife','hgLife','cmdLethal']);
 const NUM_MAPS=new Set(['tax','counters','cmd']);   // objects/arrays whose values are all numbers
 const arr = x => Array.isArray(x) ? x : [];
 const objs = x => arr(x).filter(o => o && typeof o==='object' && !Array.isArray(o));
@@ -376,10 +374,10 @@ function migrate(s){
   const c = s.current;
   if(!c || typeof c!=='object' || !objs(c.seats).length || c.seats.length!==objs(c.seats).length) s.current = null;
   else {
-    c.seats.forEach(x=>{ x.color ||= COLORS[7]; x.commanders = objs(x.commanders); delete x.infamate;   // "infamata" was removed
+    c.seats.forEach(x=>{ x.color ||= COLORS[7]; x.commanders = objs(x.commanders); delete x.infamate; delete x.blessing;   // "infamata" and city's blessing were removed
       x.tax = arr(x.tax).length ? x.tax : [0,0]; x.counters = x.counters && typeof x.counters==='object' ? x.counters : {};
       x.cmd = x.cmd && typeof x.cmd==='object' ? x.cmd : {}; });
-    delete c.threat;   // "minaccia" was removed
+    delete c.threat; delete c.monarch; delete c.initiative;   // "minaccia", monarch and initiative were removed
     // result of the roll for who starts: {vals: one d20 per unit (null = not rolled), win: unit index}
     const fr=c.firstRoll, vals=fr && arr(fr.vals).map(num);
     c.firstRoll = vals && vals.length && Number.isInteger(num(fr.win)) && num(fr.win)>=0 && num(fr.win)<vals.length
@@ -1180,7 +1178,7 @@ function startGame(){
     seats.push({pid:p?p.id:null, name, color:p?p.color:COLORS[i%8], deckId:p&&deck?deck.id:null,
       deckLabel:deck?deckLabel(deck):'', commanders:deck?deck.commanders.map(c=>({name:c.name,art:c.art,img:c.img})):[],
       team: setup.format==='2hg' ? (i<2?0:1) : null,
-      life: setup.life, poison:0, cmd:{}, tax:[0,0], counters:{energia:0,esperienza:0,rad:0,velocita:0,anello:0}, blessing:false,
+      life: setup.life, poison:0, cmd:{}, tax:[0,0], counters:{energia:0,esperienza:0,rad:0,velocita:0,anello:0},
       out:false, outAt:null});
   }
   // chi gioca entra nel gruppo
@@ -1190,7 +1188,7 @@ function startGame(){
   S.current={id:uid(), format:setup.format, groupId:gr.id, start:Date.now(), startLife:setup.life, seats,
     layout:layoutFam(setup.layout, setupUnits()),
     teams: setup.format==='2hg' ? [{life:setup.life,poison:0,cmd:{}},{life:setup.life,poison:0,cmd:{}}] : null,
-    monarch:null, initiative:null, firstRoll:null, outSeq:0, rules:{lethal:lethalFor(setup.life), hgCmdMode:S.settings.hgCmdMode}};
+    firstRoll:null, outSeq:0, rules:{lethal:lethalFor(setup.life), hgCmdMode:S.settings.hgCmdMode}};
   save(true);
   openGame(true);
 }
@@ -1360,9 +1358,7 @@ function fillUnit(inner,u){
   inner.classList.toggle('out', out);
   const lifeSize = Math.min(d.w*0.34, d.h*0.42);
   let bg='', top='', bottom='';
-  const chipBadges=i=>{ const s=G.seats[i]; const mc=maxCmd(i); const b=[];
-    if(mc) b.push(`<span class="badge">⚔${mc}</span>`);
-    if(G.monarch===i) b.push('♛'); if(G.initiative===i) b.push('◆'); if(s.blessing) b.push('✦'); return b.join(''); };
+  const chipBadges=i=>{ const mc=maxCmd(i); return mc ? `<span class="badge">⚔${mc}</span>` : ''; };
   if(G.format==='2hg'){
     const [a,b]=seatsOfUnit(u).map(i=>G.seats[i]);
     const artA=a.commanders[0]?.art, artB=b.commanders[0]?.art;
@@ -1513,11 +1509,6 @@ function seatDetail(i){
         <div class="counter"><span class="lbl">Veleno${hg?' (squadra)':''}</span><button class="pm" data-pois="-1">−</button><span class="v">${pois}</span><button class="pm" data-pois="1">+</button></div>
         ${COUNTERS.map(c=>`<div class="counter"><span class="lbl">${c.l}</span><button class="pm" data-ctr="${c.k}" data-d="-1">−</button><span class="v">${s.counters[c.k]||0}</span><button class="pm" data-ctr="${c.k}" data-d="1">+</button></div>`).join('')}
       </div>
-      <div class="row wrap" style="margin-top:10px">
-        <button class="toggle grow ${G.monarch===i?'on':''}" data-mon>♛ Monarca</button>
-        <button class="toggle grow ${G.initiative===i?'on':''}" data-ini>◆ Iniziativa</button>
-        <button class="toggle grow ${s.blessing?'on':''}" data-bless>✦ Benedizione della città</button>
-      </div>
       ${hg?'':`<button class="btn block ${s.out?'':'danger'}" style="margin-top:12px" data-out>${s.out?'Rientra in partita (errore)':'Eliminato'}</button>`}`;
     el.scrollTop=st;   // redrawn after every tap: stay where the player was
     el.querySelector('[data-close]').onclick=close;
@@ -1527,9 +1518,6 @@ function seatDetail(i){
     el.querySelectorAll('[data-pois]').forEach(b=>b.onclick=()=>{ const d=+b.dataset.pois; if(pois+d<0) return; add(poisonPath,d); refreshUnit(u); draw(el,close); });
     el.querySelectorAll('[data-ctr]').forEach(b=>b.onclick=()=>{ const k=b.dataset.ctr, d=+b.dataset.d; const c=COUNTERS.find(x=>x.k===k);
       const nv=(s.counters[k]||0)+d; if(nv<0 || (c.max && nv>c.max)) return; s.counters[k]=nv; save(); draw(el,close); });
-    el.querySelector('[data-mon]').onclick=()=>{ G.monarch = G.monarch===i?null:i; save(); refreshAll(); draw(el,close); };
-    el.querySelector('[data-ini]').onclick=()=>{ G.initiative = G.initiative===i?null:i; save(); refreshAll(); draw(el,close); };
-    el.querySelector('[data-bless]').onclick=()=>{ s.blessing=!s.blessing; save(); refreshUnit(u); draw(el,close); };
     const ob=el.querySelector('[data-out]'); if(ob) ob.onclick=()=>{ toggleOut(i); close(); };
   };
   rotSheet(layout()[u].r, draw);
@@ -1537,9 +1525,8 @@ function seatDetail(i){
 function toggleOut(i){
   const s=G.seats[i];
   if(s.out){ s.out=false; s.outAt=null; }
-  else { s.out=true; s.outAt=++G.outSeq; if(G.monarch===i) G.monarch=null; if(G.initiative===i) G.initiative=null; }
+  else { s.out=true; s.outAt=++G.outSeq; }
   save(); refreshAll();
-      if(a==='consult') consultSheet();
   const alive=G.seats.filter(x=>!x.out);
   if(alive.length===1) setTimeout(()=>confirmSheet(`Resta solo ${alive[0].name}. Chiudere la partita?`,'Chiudi partita',endGameSheet),300);
 }
@@ -1552,6 +1539,7 @@ function gameMenu(){
     <button class="btn primary block" style="margin-top:8px" data-a="end">Fine partita</button>
     <button class="btn block" style="margin-top:8px" data-a="exit">Esci (la partita resta salvata)</button>`,(el,close)=>{
     el.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{ close(); const a=b.dataset.a;
+      if(a==='consult') consultSheet();
       if(a==='roll') firstRollSheet();
       if(a==='end') endGameSheet();
       if(a==='exit') closeGame(); });
