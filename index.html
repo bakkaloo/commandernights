@@ -173,10 +173,15 @@ svg.board-map text{fill:var(--gold);font-weight:800;text-anchor:middle;dominant-
 .inner .shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.55) 0%,rgba(0,0,0,.25) 40%,rgba(0,0,0,.35) 60%,rgba(0,0,0,.75) 100%)}
 .inner.active{box-shadow:inset 0 0 0 3px var(--gold),0 0 18px rgba(226,186,96,.5)}
 .inner.out{filter:grayscale(1) brightness(.45)}
-.inner .zone{position:absolute;top:0;bottom:0;width:50%;z-index:2;display:flex;align-items:center;font-size:2.2em;color:rgba(255,255,255,.5);font-weight:300}
-.inner .zone.minus{left:0;justify-content:flex-start;padding-left:6%}
-.inner .zone.plus{right:0;justify-content:flex-end;padding-right:6%}
+.inner .zone{position:absolute;top:0;bottom:0;width:50%;z-index:2;display:flex;align-items:center;font-size:2.2em}
+.inner .zone.minus{left:0;justify-content:flex-start;padding-left:5%}
+.inner .zone.plus{right:0;justify-content:flex-end;padding-right:5%}
 .inner .zone:active{background:rgba(255,255,255,.06)}
+/* round dark badge behind + / −, readable on any player color or commander art */
+.inner .zone .pmk{width:1.3em;height:1.3em;border-radius:50%;display:flex;align-items:center;justify-content:center;line-height:1;
+  background:rgba(0,0,0,.55);border:1.5px solid rgba(255,255,255,.35);color:#fff;font-weight:600;
+  box-shadow:0 2px 10px rgba(0,0,0,.45);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);transition:transform .08s,background .08s}
+.inner .zone:active .pmk{transform:scale(.92);background:rgba(0,0,0,.75)}
 .inner .life{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;font-weight:800;
   font-variant-numeric:tabular-nums;text-shadow:0 2px 12px rgba(0,0,0,.7);z-index:1;pointer-events:none;line-height:1}
 .inner .life.low{color:#ffb4b4}
@@ -959,7 +964,7 @@ function fillUnit(inner,u){
     ${lr.length?`<div class="lethal">☠ ${esc(lr.join(' · '))}</div>`:''}
     ${out?`<div class="outlabel">ELIMINATO</div>`:''}
     ${rollHtml}
-    <div class="zone minus">−</div><div class="zone plus">+</div>
+    <div class="zone minus"><span class="pmk">−</span></div><div class="zone plus"><span class="pmk">+</span></div>
     <div class="bottombar">${bottom}</div>`;
   if(!out){ bindHold(inner.querySelector('.zone.minus'),u,-1); bindHold(inner.querySelector('.zone.plus'),u,+1); }
   inner.querySelectorAll('[data-seat]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); seatDetail(+b.dataset.seat); });

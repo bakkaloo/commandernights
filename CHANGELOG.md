@@ -4,6 +4,8 @@
 
 ### Fixed
 - The life counter no longer gets stuck adding or removing life on its own after a long press. It happened when a second finger (or a palm) touched the same + or − button while it was held: now the counting always stops when you lift your finger, when the app goes to the background, and in any case after about 20 seconds of holding.
+### Changed
+- The + and − buttons on the life counter are easier to see: they now sit on a round dark badge with a white sign, readable on every player color and on bright commander art.
 
 ## v0.4.0 — 2026-11-21
 
