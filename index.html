@@ -236,19 +236,10 @@ svg.board-map text{fill:var(--gold);font-weight:800;text-anchor:middle;dominant-
 .counter .lbl{flex:1;min-width:0;font-size:.85rem;overflow:hidden;text-overflow:ellipsis}
 .counter .v{min-width:26px;text-align:center;font-weight:800;font-size:1.05rem}
 .counter .pm{width:40px;height:40px;font-size:1.15rem}
-.dice-out{font-size:3.4rem;font-weight:900;text-align:center;color:var(--gold);padding:14px 0;min-height:96px}
 .reorder{display:flex;align-items:center;gap:8px;padding:8px;background:var(--bg);border:1px solid var(--line);border-radius:12px;margin-bottom:6px}
 .reorder .arrows button{width:44px;height:44px;border-radius:8px;background:var(--surface2);margin-left:4px}
 
 /* ---------- v2 ---------- */
-.threat{display:inline-block;vertical-align:middle;margin-right:.08em;filter:drop-shadow(0 2px 6px rgba(0,0,0,.7))}
-.picker{position:absolute;inset:0;z-index:10;display:flex}
-.picker button{flex:1;border:3px dashed var(--gold);background:rgba(226,186,96,.18);color:#fff;font-weight:800;font-size:1.1em;
-  border-radius:16px;margin:4px;text-shadow:0 1px 6px #000}
-.pick-banner{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:30;background:var(--surface);border:1px solid var(--gold);
-  border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;align-items:center;box-shadow:0 8px 30px rgba(0,0,0,.7);max-width:80vw}
-.pick-banner b{font-size:.9rem;text-align:center}
-.pick-banner .row{gap:6px}
 .rollval{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:6;background:rgba(0,0,0,.78);border:2px solid var(--gold);
   border-radius:18px;padding:10px 18px;text-align:center;pointer-events:none}
 .rollval .n{font-size:2.6em;font-weight:900;color:var(--gold)}
@@ -347,7 +338,7 @@ function load(){
 const RX_HEX=/^#[0-9a-f]{3,8}$/i, RX_ID=/^[\w-]{1,64}$/, RX_IMG=/^https:\/\/cards\.scryfall\.io\/[\w\/.?=&-]+$/;
 const ID_KEYS=new Set(['id','pid','deckId','groupId','sfid','lastGroup']);
 const NUM_KEYS=new Set(['v','life','poison','place','points','bracket','startLife','start','durMs','cmdDealt','outSeq','outAt','t',
-  'team','monarch','initiative','threat','lethal','life1v1','ffaLife','hgLife','cmdLethal']);
+  'team','monarch','initiative','lethal','life1v1','ffaLife','hgLife','cmdLethal']);
 const NUM_MAPS=new Set(['tax','counters','cmd']);   // objects/arrays whose values are all numbers
 const arr = x => Array.isArray(x) ? x : [];
 const objs = x => arr(x).filter(o => o && typeof o==='object' && !Array.isArray(o));
@@ -377,7 +368,7 @@ function normPlayer(p){ p.color ||= COLORS[7];
   p.decks = objs(p.decks).filter(d=>d.id); p.decks.forEach(d=>{ d.commanders = objs(d.commanders); }); }
 function normGroup(g){ g.members = arr(g.members); }
 function normGame(g){ g.seats = objs(g.seats);
-  g.seats.forEach(x=>{ x.commanders = arr(x.commanders).filter(c=>typeof c==='string'); x.infamate = objs(x.infamate); }); }
+  g.seats.forEach(x=>{ x.commanders = arr(x.commanders).filter(c=>typeof c==='string'); }); }
 function migrate(s){
   if(!s || typeof s!=='object' || Array.isArray(s)) throw new Error('invalid data');
   s = clean(s);
@@ -393,13 +384,20 @@ function migrate(s){
   s.games = objs(s.games).filter(g=>g.id); s.games.forEach(normGame);
   const c = s.current;
   if(!c || typeof c!=='object' || !objs(c.seats).length || c.seats.length!==objs(c.seats).length) s.current = null;
-  else c.seats.forEach(x=>{ x.color ||= COLORS[7]; x.commanders = objs(x.commanders); x.infamate = objs(x.infamate);
-    x.tax = arr(x.tax).length ? x.tax : [0,0]; x.counters = x.counters && typeof x.counters==='object' ? x.counters : {};
-    x.cmd = x.cmd && typeof x.cmd==='object' ? x.cmd : {}; });
+  else {
+    c.seats.forEach(x=>{ x.color ||= COLORS[7]; x.commanders = objs(x.commanders); delete x.infamate;   // "infamata" was removed
+      x.tax = arr(x.tax).length ? x.tax : [0,0]; x.counters = x.counters && typeof x.counters==='object' ? x.counters : {};
+      x.cmd = x.cmd && typeof x.cmd==='object' ? x.cmd : {}; });
+    delete c.threat;   // "minaccia" was removed
+    // result of the roll for who starts: {vals: one d20 per unit (null = not rolled), win: unit index}
+    const fr=c.firstRoll, vals=fr && arr(fr.vals).map(num);
+    c.firstRoll = vals && vals.length && Number.isInteger(num(fr.win)) && num(fr.win)>=0 && num(fr.win)<vals.length
+      ? {vals, win:num(fr.win)} : null;
+  }
   if(!s.v || s.v<2){
     // v1: niente gruppi, formato dedotto dalla partita, partita in corso non compatibile
     s.games.forEach(g=>{ g.format = g.mode==='2hg' ? '2hg' : (g.seats.length===2 ? '1v1' : 'ffa');
-      g.seats.forEach(x=>{ x.draw=false; x.cmdDealt=x.cmdDealt||0; x.infamate=x.infamate||[]; }); });
+      g.seats.forEach(x=>{ x.draw=false; x.cmdDealt=x.cmdDealt||0; }); });
     if(s.players.length || s.games.length){
       const g={id:uid(), name:'Il gruppo', members:s.players.map(p=>p.id), created:new Date().toISOString()};
       s.groups.push(g); s.games.forEach(x=>x.groupId=g.id); s.lastGroup=g.id;
@@ -828,9 +826,6 @@ function avatarHtml(p, cls=''){
   const bg = art ? `background-image:url('${esc(art)}')` : `background:${p?p.color:'#555'}`;
   return `<div class="avatar ${cls}" style="${bg}">${art?'':esc((p?.name||'?').slice(0,1).toUpperCase())}</div>`;
 }
-const TARGET_SVG = sz => `<svg class="threat" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="#ff5a5f" stroke-width="2.4" aria-label="Minaccia">
-  <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.2" fill="#ff5a5f"/>
-  <path d="M12 0.5v4M12 19.5v4M0.5 12h4M19.5 12h4"/></svg>`;
 
 /* ---------- modali ---------- */
 function sheet(html, onMount){
@@ -893,7 +888,7 @@ function cardImgs(c){
 }
 function toCommander(c){ const im=cardImgs(c); return {name:c.name, sfid:c.id, art:im.art, img:im.img, ci:c.color_identity||[]}; }
 
-/* ricerca carta generica dentro un foglio (usata per comandanti e infamate) */
+/* ricerca carta generica dentro un foglio (usata per i comandanti) */
 function bindCardSearch(input, box, extra, onPick){
   let tm=null, seq=0;
   input.oninput=()=>{ clearTimeout(tm); const val=input.value.trim(); if(val.length<2){ box.innerHTML=''; return; }
@@ -1184,8 +1179,8 @@ function commanderPicker(onDone, initial=[]){
    Motore partita
    ========================================================= */
 let G=null, liveTimer=null, wakeLock=null;
-let pickMode=null;   // 'threat' | 'infamata' | null
-let roll=null;       // risultati del dado d'inizio (solo a schermo)
+let roll=null;       // roll for who starts as shown on the panels (on screen only; the result is kept in G.firstRoll)
+let rollTimer=null;
 
 function startGame(){
   const n=seatCount();
@@ -1198,7 +1193,7 @@ function startGame(){
       deckLabel:deck?deckLabel(deck):'', commanders:deck?deck.commanders.map(c=>({name:c.name,art:c.art,img:c.img})):[],
       team: setup.format==='2hg' ? (i<2?0:1) : null,
       life: setup.life, poison:0, cmd:{}, tax:[0,0], counters:{energia:0,esperienza:0,rad:0,velocita:0,anello:0}, blessing:false,
-      out:false, outAt:null, infamate:[]});
+      out:false, outAt:null});
   }
   // chi gioca entra nel gruppo
   const gr=group(setup.groupId); seats.forEach(s=>{ if(s.pid && !gr.members.includes(s.pid)) gr.members.push(s.pid); });
@@ -1207,14 +1202,14 @@ function startGame(){
   S.current={id:uid(), format:setup.format, groupId:gr.id, start:Date.now(), startLife:setup.life, seats,
     layout:layoutFam(setup.layout, setupUnits()),
     teams: setup.format==='2hg' ? [{life:setup.life,poison:0,cmd:{}},{life:setup.life,poison:0,cmd:{}}] : null,
-    monarch:null, initiative:null, threat:null, outSeq:0, rules:{lethal:lethalFor(setup.life), hgCmdMode:S.settings.hgCmdMode}};
+    monarch:null, initiative:null, firstRoll:null, outSeq:0, rules:{lethal:lethalFor(setup.life), hgCmdMode:S.settings.hgCmdMode}};
   save(true);
   openGame(true);
 }
 function unitCount(){ return G.format==='2hg' ? 2 : G.seats.length; }
 function openGame(fresh){
   G=S.current; if(!G) return;
-  pickMode=null; roll=null;
+  clearTimeout(rollTimer); roll=null;
   $('#game').classList.remove('hidden');
   drawBoard();
   watchBoard(true);
@@ -1223,7 +1218,7 @@ function openGame(fresh){
 }
 function closeGame(){
   $('#game').classList.add('hidden'); watchBoard(false);
-  releaseWake(); G=null; pickMode=null; roll=null; render();
+  releaseWake(); G=null; clearTimeout(rollTimer); roll=null; render();
 }
 /* On iPad/iOS `resize` can fire during a rotation before the new layout is in place: a redraw
    then measured the old size and left the panels (sized in px) overlapping, covering each
@@ -1259,17 +1254,43 @@ function askFirstRoll(){
 }
 function highRoll(){
   const n=unitCount(); let alive=[...Array(n).keys()];
-  roll={vals:Array(n).fill(null), win:null, spin:true};
+  clearTimeout(rollTimer);
+  const r=roll={vals:Array(n).fill(null), win:null, spin:true}, g=G;
   let ticks=0;
   const spin=()=>{
-    alive.forEach(u=>roll.vals[u]=1+Math.floor(Math.random()*20)); refreshAll();
+    if(roll!==r || G!==g) return;   // game closed meanwhile
+    alive.forEach(u=>r.vals[u]=1+Math.floor(Math.random()*20)); refreshAll();
     if(++ticks<12){ setTimeout(spin,70+ticks*12); return; }
-    const max=Math.max(...alive.map(u=>roll.vals[u])); const top=alive.filter(u=>roll.vals[u]===max);
+    const max=Math.max(...alive.map(u=>r.vals[u])); const top=alive.filter(u=>r.vals[u]===max);
     if(top.length>1){ alive=top; ticks=4; toast('Pareggio: ritirano '+top.map(unitName).join(' e ')); setTimeout(spin,900); return; }
-    roll.win=top[0]; roll.spin=false; refreshAll(); toast(`Inizia ${unitName(top[0])}`);
-    setTimeout(()=>{ roll=null; if(G) refreshAll(); },5000);
+    r.win=top[0]; r.spin=false; G.firstRoll={vals:[...r.vals], win:r.win}; save();
+    refreshAll(); toast(`Inizia ${unitName(top[0])}`);
+    rollTimer=setTimeout(()=>{ roll=null; if(G) refreshAll(); },5000);
   };
   spin();
+}
+/* game menu: the roll for who starts, to see again or to do if it was skipped */
+function firstRollSheet(){
+  const fr=G.firstRoll;
+  if(!fr){
+    sheet(`<h2>Chi inizia</h2><p class="small muted" style="margin-top:-4px">Il dado per chi inizia non è stato tirato. Ognuno${G.format==='2hg'?' (ogni squadra)':''} tira un d20, il più alto inizia. In caso di pareggio ritirano solo i pari.</p>
+      <div class="row"><button class="btn grow" data-x>Chiudi</button><button class="btn primary grow" data-si>Tiriamo</button></div>`,(el,close)=>{
+      el.querySelector('[data-x]').onclick=close;
+      el.querySelector('[data-si]').onclick=()=>{ close(); highRoll(); };
+    });
+    return;
+  }
+  const order=[...fr.vals.keys()].filter(u=>u<unitCount()).sort((a,b)=>(a===fr.win?-1:b===fr.win?1:(fr.vals[b]??0)-(fr.vals[a]??0)));
+  sheet(`<h2>Ha iniziato ${esc(unitName(fr.win))}</h2>
+    ${order.map(u=>`<div class="list-item"><span class="grow">${u===fr.win?'<b>':''}${esc(unitName(u))}${u===fr.win?'</b>':''}</span>
+      <b>${fr.vals[u]==null?'–':fr.vals[u]}</b></div>`).join('')}
+    <p class="small muted">Con un pareggio ritirano solo i pari: si vede l'ultimo tiro di ciascuno.</p>
+    <div class="row"><button class="btn grow" data-x>Chiudi</button><button class="btn primary grow" data-show>Mostra sul tavolo</button></div>`,(el,close)=>{
+    el.querySelector('[data-x]').onclick=close;
+    el.querySelector('[data-show]').onclick=()=>{ close(); clearTimeout(rollTimer);
+      roll={vals:[...fr.vals], win:fr.win, spin:false}; refreshAll();
+      rollTimer=setTimeout(()=>{ roll=null; if(G) refreshAll(); },5000); };
+  });
 }
 function unitName(u){ return G.format==='2hg' ? `Squadra ${u?'B':'A'}` : G.seats[u].name; }
 
@@ -1324,16 +1345,6 @@ function drawBoard(){
   const {cx,cy}=slotsFor(G.layout, unitCount());
   const c=document.createElement('button'); c.id='centerBtn'; c.textContent='☾'; c.setAttribute('aria-label','Menu');
   c.style.left=cx+'%'; c.style.top=cy+'%'; c.onclick=gameMenu; b.appendChild(c);
-  if(pickMode){
-    const bn=document.createElement('div'); bn.className='pick-banner';
-    bn.innerHTML = pickMode==='threat'
-      ? `<b>Tocca il giocatore che è la minaccia</b><div class="row"><button class="btn" data-clear>Nessuna minaccia</button><button class="btn" data-cancel>Annulla</button></div>`
-      : `<b>Tocca il giocatore che ha tirato la carta infame</b><div class="row"><button class="btn" data-cancel>Annulla</button></div>`;
-    bn.style.top=cy+'%';
-    b.appendChild(bn);
-    bn.querySelector('[data-cancel]').onclick=()=>{ pickMode=null; drawBoard(); };
-    const cl=bn.querySelector('[data-clear]'); if(cl) cl.onclick=()=>{ G.threat=null; pickMode=null; save(); drawBoard(); };
-  }
 }
 
 /* ---------- contenuto dei pannelli ---------- */
@@ -1380,12 +1391,11 @@ function fillUnit(inner,u){
   const badges=[];
   if(t.poison) badges.push(`<span class="badge">☣ ${t.poison}</span>`);
   const lr = out?[]:lethalReasons(u);
-  const isThreat = G.threat===u;
   let rollHtml='';
   if(roll && roll.vals[u]!=null) rollHtml=`<div class="rollval ${roll.win===u?'win':''}"><div class="n">${roll.vals[u]}</div><div class="t">${roll.win===u?'INIZIA':'d20'}</div></div>`;
   inner.innerHTML = `${bg}<div class="shade"></div>
     <div class="topbar">${top}<span class="badges">${badges.join('')}</span></div>
-    <div class="life ${t.life<=10?'low':''}" style="font-size:${lifeSize}px">${isThreat?TARGET_SVG(Math.round(lifeSize*0.42)):''}${t.life}</div>
+    <div class="life ${t.life<=10?'low':''}" style="font-size:${lifeSize}px">${t.life}</div>
     <div class="delta hidden"></div>
     ${lr.length?`<div class="lethal">☠ ${esc(lr.join(' · '))}</div>`:''}
     ${out?`<div class="outlabel">ELIMINATO</div>`:''}
@@ -1395,7 +1405,6 @@ function fillUnit(inner,u){
   if(!out){ bindHold(inner.querySelector('.zone.minus'),u,-1); bindHold(inner.querySelector('.zone.plus'),u,+1); }
   inner.querySelectorAll('[data-seat]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); seatDetail(+b.dataset.seat); });
   if(!out) inner.querySelectorAll('[data-taxs]').forEach(bindTax);
-  if(pickMode) addPicker(inner,u,out);
 }
 /* one tax button per commander (partners have two): the label is "Tassa", or the commander's first name with partners.
    In narrow panels the two partner buttons are stacked, so the commander chip keeps some room. */
@@ -1418,18 +1427,6 @@ function bindTax(el){
   const cancel=()=>{ clearTimeout(hold); done=true; };
   el.addEventListener('pointerleave',cancel); el.addEventListener('pointercancel',cancel);
   el.addEventListener('contextmenu',e=>e.preventDefault());
-}
-function addPicker(inner,u,out){
-  const pk=document.createElement('div'); pk.className='picker';
-  if(pickMode==='threat'){
-    if(out) return;
-    pk.innerHTML=`<button data-pu="${u}">${G.threat===u?'Togli minaccia':'Minaccia'}</button>`;
-  } else {
-    pk.innerHTML = seatsOfUnit(u).map(i=>`<button data-ps="${i}">${esc(G.seats[i].name)}</button>`).join('');
-  }
-  inner.appendChild(pk);
-  pk.querySelectorAll('[data-pu]').forEach(b=>b.onclick=()=>{ const v=+b.dataset.pu; G.threat = G.threat===v?null:v; pickMode=null; save(); drawBoard(); });
-  pk.querySelectorAll('[data-ps]').forEach(b=>b.onclick=()=>{ pickMode=null; drawBoard(); infamataSheet(+b.dataset.ps); });
 }
 function refreshUnit(u){ const inner=document.querySelector(`.inner[data-u="${u}"]`); if(inner) fillUnit(inner,u); }
 function refreshAll(){ for(let u=0;u<unitCount();u++) refreshUnit(u); }
@@ -1551,51 +1548,22 @@ function seatDetail(i){
 function toggleOut(i){
   const s=G.seats[i];
   if(s.out){ s.out=false; s.outAt=null; }
-  else { s.out=true; s.outAt=++G.outSeq; if(G.monarch===i) G.monarch=null; if(G.initiative===i) G.initiative=null; if(G.threat===i) G.threat=null; }
+  else { s.out=true; s.outAt=++G.outSeq; if(G.monarch===i) G.monarch=null; if(G.initiative===i) G.initiative=null; }
   save(); refreshAll();
   const alive=G.seats.filter(x=>!x.out);
   if(alive.length===1) setTimeout(()=>confirmSheet(`Resta solo ${alive[0].name}. Chiudere la partita?`,'Chiudi partita',endGameSheet),300);
 }
 
-/* ---------- infamate ---------- */
-function infamataSheet(i){
-  const s=G.seats[i];
-  sheet(`<h2>Infamata di ${esc(s.name)}</h2><p class="small muted" style="margin-top:-6px">Quale carta antipatica ha tirato? (facoltativo)</p>
-    <input class="txt" id="iq" placeholder="Nome della carta (anche in italiano)" autocomplete="off">
-    <div id="ires" class="card-grid" style="margin-top:10px"></div>
-    <div class="row" style="margin-top:12px"><button class="btn grow" data-x>Annulla</button><button class="btn primary grow" data-noname>Salva senza carta</button></div>`,(el,close)=>{
-    const q=el.querySelector('#iq');
-    const saveIt=card=>{ s.infamate.push({name:card?card.name:(q.value.trim()||''), art:card?cardImgs(card).art:'', t:Date.now()}); save(true); close();
-      toast(`Infamata registrata per ${s.name}${s.infamate[s.infamate.length-1].name?': '+s.infamate[s.infamate.length-1].name:''}`); };
-    bindCardSearch(q, el.querySelector('#ires'), '', c=>saveIt(c));
-    el.querySelector('[data-x]').onclick=close;
-    el.querySelector('[data-noname]').onclick=()=>saveIt(null);
-  });
-}
-
 /* ---------- menu centrale ---------- */
 function gameMenu(){
-  if(pickMode){ pickMode=null; drawBoard(); return; }
   sheet(`<h2>${FORMATS[G.format]} · ${fmtDur(Date.now()-G.start)}</h2>
-    <button class="btn block" data-a="dice">🎲 Dadi</button>
-    <div class="row" style="margin-top:8px"><button class="btn grow" data-a="threat">◎ Minaccia</button><button class="btn grow" data-a="inf">☠ Infamata</button></div>
+    <button class="btn block" data-a="roll">🎲 Chi inizia${G.firstRoll?': '+esc(unitName(G.firstRoll.win)):''}</button>
     <button class="btn primary block" style="margin-top:8px" data-a="end">Fine partita</button>
     <button class="btn block" style="margin-top:8px" data-a="exit">Esci (la partita resta salvata)</button>`,(el,close)=>{
     el.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{ close(); const a=b.dataset.a;
-      if(a==='dice') diceSheet();
-      if(a==='threat'){ pickMode='threat'; drawBoard(); }
-      if(a==='inf'){ pickMode='infamata'; drawBoard(); }
+      if(a==='roll') firstRollSheet();
       if(a==='end') endGameSheet();
       if(a==='exit') closeGame(); });
-  });
-}
-function diceSheet(){
-  sheet(`<h2>Dadi</h2><div class="dice-out" id="out">–</div>
-    <div class="row wrap">${[4,6,8,10,20].map(k=>`<button class="btn grow" data-k="${k}">D${k}</button>`).join('')}</div>`,(el)=>{
-    const out=el.querySelector('#out');
-    el.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{ const k=+b.dataset.k; let n=0;
-      const anim=()=>{ out.textContent=1+Math.floor(Math.random()*k); if(++n<10) setTimeout(anim,45+n*12); else out.innerHTML+=`<div class="small muted">D${k}</div>`; };
-      anim(); });
   });
 }
 
@@ -1643,7 +1611,7 @@ function finishGame(res){
         else { place=res.places[i]; won=place===1; points=n-place; }
       }
       return {pid:s.pid,name:s.name,deckId:s.deckId,deckLabel:s.deckLabel,commanders:s.commanders.map(c=>c.name),art:s.commanders[0]?.art||'',
-        team:s.team,place,won,draw:!!res.draw,points,cmdDealt:dealtBy(i),infamate:s.infamate.map(x=>({name:x.name,art:x.art}))}; })};
+        team:s.team,place,won,draw:!!res.draw,points,cmdDealt:dealtBy(i)}; })};
   S.games.push(rec); S.current=null; save(true);
   const msg = res.draw ? 'Pareggio salvato' : 'Partita salvata · vince '+rec.seats.filter(s=>s.won).map(s=>s.name).join(' e ');
   closeGame(); toast(msg);
@@ -1657,8 +1625,8 @@ function gamesWhere(f){ return S.games.filter(g=>(!f.groupId||g.groupId===f.grou
 function statsFor(f){
   const m={};
   gamesWhere(f).forEach(g=>g.seats.forEach(s=>{ if(!s.pid||!player(s.pid)) return;
-    const x=m[s.pid] ||= {pid:s.pid,games:0,wins:0,draws:0,points:0,placeSum:0,placed:0,dealt:0,inf:0};
-    x.games++; if(s.won) x.wins++; if(s.draw) x.draws++; x.points+=s.points; x.dealt+=s.cmdDealt||0; x.inf+=(s.infamate||[]).length;
+    const x=m[s.pid] ||= {pid:s.pid,games:0,wins:0,draws:0,points:0,placeSum:0,placed:0,dealt:0};
+    x.games++; if(s.won) x.wins++; if(s.draw) x.draws++; x.points+=s.points; x.dealt+=s.cmdDealt||0;
     if(g.format==='ffa' && s.place){ x.placeSum+=s.place; x.placed++; } }));
   return Object.values(m).sort((a,b)=>b.points-a.points||b.wins-a.wins||(b.wins/b.games)-(a.wins/a.games));
 }
@@ -1690,7 +1658,7 @@ function gameDetail(id){
     ${order.map(s=>`<div class="list-item"><span class="place ${s.won?'p1':''}">${g.draw?'=':g.format==='2hg'?(s.won?'V':'S'):s.place+'°'}</span>
       <div class="avatar sm" style="${s.art?`background-image:url('${esc(s.art)}')`:'background:#444'}"></div>
       <span class="grow"><b>${esc(s.name)}</b>${g.format==='2hg'?` <span class="tag">Squadra ${s.team?'B':'A'}</span>`:''}<br>
-      <span class="small muted">${esc(s.deckLabel||'senza comandante')} · ⚔ inflitto ${s.cmdDealt||0}${(s.infamate||[]).length?` · ☠ ${s.infamate.length} infamate${s.infamate.some(x=>x.name)?': '+esc(s.infamate.filter(x=>x.name).map(x=>x.name).join(', ')):''}`:''}</span></span></div>`).join('')}
+      <span class="small muted">${esc(s.deckLabel||'senza comandante')} · ⚔ inflitto ${s.cmdDealt||0}</span></span></div>`).join('')}
     <button class="btn danger block" style="margin-top:12px" data-del>Elimina partita</button>`,(el,close)=>{
     el.querySelector('[data-del]').onclick=()=>{ close(); confirm3('questa partita','La classifica verrà ricalcolata senza di lei.',()=>{ S.games=S.games.filter(x=>x.id!==id); save(true); render(); toast('Partita eliminata'); }); };
   });
@@ -1780,11 +1748,9 @@ function editPlayer(p){
 function viewProfile(v,id){
   const p=player(id); if(!p){ nav.stack.pop(); return render(); }
   setTitle(p.name);
-  const st=statsFor({}).find(x=>x.pid===id)||{games:0,wins:0,draws:0,points:0,placed:0,placeSum:0,dealt:0,inf:0};
+  const st=statsFor({}).find(x=>x.pid===id)||{games:0,wins:0,draws:0,points:0,placed:0,placeSum:0,dealt:0};
   const games=S.games.filter(g=>g.seats.some(s=>s.pid===id)).reverse();
   const deckStat=d=>{ let g=0,w=0,dl=0; S.games.forEach(x=>x.seats.forEach(s=>{ if(s.pid===id&&s.deckId===d.id){ g++; if(s.won) w++; dl+=s.cmdDealt||0; } })); return {g,w,dl}; };
-  const cards={}; S.games.forEach(g=>g.seats.forEach(s=>{ if(s.pid===id) (s.infamate||[]).forEach(x=>{ const k=x.name||'(senza nome)'; (cards[k] ||= {n:0,art:x.art}).n++; }); }));
-  const topCards=Object.entries(cards).sort((a,b)=>b[1].n-a[1].n).slice(0,8);
   const myGroups=S.groups.filter(g=>g.members.includes(id));
   v.innerHTML=`<div class="card"><div class="row">${avatarHtml(p,'lg')}<div class="grow"><h2 style="margin:0 0 4px;font-size:1.25rem">${esc(p.name)}</h2>
       <span class="small muted">${myGroups.map(g=>esc(g.name)).join(' · ')||'in nessun gruppo'}</span></div><button class="btn" id="edit">Modifica</button></div>
@@ -1793,9 +1759,7 @@ function viewProfile(v,id){
         <div class="stat"><b>${st.draws}</b><span>pareggi</span></div><div class="stat"><b>${st.games?Math.round(100*st.wins/st.games):0}%</b><span>% vittorie</span></div>
         <div class="stat"><b>${st.points}</b><span>punti</span></div><div class="stat"><b>${st.placed?(st.placeSum/st.placed).toFixed(1):'–'}</b><span>pos. media</span></div>
         <div class="stat"><b>${st.dealt}</b><span>danno comandante inflitto</span></div><div class="stat"><b>${st.games?(st.dealt/st.games).toFixed(1):'0'}</b><span>inflitto a partita</span></div>
-        <div class="stat"><b>${st.inf}</b><span>infamate</span></div>
       </div></div>
-    ${topCards.length?`<div class="card"><h2>Carte infami più tirate</h2>${topCards.map(([nm,x])=>`<div class="list-item"><div class="avatar sm" style="${x.art?`background-image:url('${esc(x.art)}')`:'background:#444'}"></div><span class="grow">${esc(nm)}</span><b>×${x.n}</b></div>`).join('')}</div>`:''}
     <div class="card"><h2>Mazzi</h2>${p.decks.length?p.decks.map(d=>{ const x=deckStat(d); return `<div class="list-item">
         <div class="avatar" style="${deckArt(d)?`background-image:url('${esc(deckArt(d))}')`:'background:#444'}"></div>
         <span class="grow"><b>${esc(deckLabel(d))}</b><br>${pips(deckCI(d))} ${d.bracket?`<span class="tag">Bracket ${d.bracket}</span>`:''} <span class="small muted">${x.g?`${x.w}/${x.g} vinte · ⚔ ${x.dl}`:'mai giocato'}</span></span>

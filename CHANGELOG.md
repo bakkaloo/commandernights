@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+- In the game menu, "Dadi" is replaced by "Chi inizia": it shows who won the roll for who starts and everyone's d20, and "Mostra sul tavolo" shows the result on the panels again. If the roll was skipped at the start, you can do it from here. The result stays saved with the game in progress, also after leaving and resuming it.
+
+### Removed
+- "Minaccia" (the target marking a player as the threat) and "Infamata" (recording the annoying cards someone drew) are gone from the game menu, from the game history and from player profiles, together with the "infamate" stat and the "Carte infami più tirate" list. The general dice (D4–D20) are gone too.
+
 ## v0.5.1 — 2026-12-08
 
 ### Changed
