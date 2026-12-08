@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+- The suggested starting life is now 30 in every mode (1 contro 1, Tutti contro tutti and 2v2 per team). In Impostazioni each value shows the reference one in brackets: 40 from the Commander rules (20 in Duel Commander) for 1 contro 1, 40 for Tutti contro tutti, and 60 per team for 2v2, as used at official Two-Headed Giant Commander events. Devices still on the old suggested values switch to 30; a value someone had changed stays as it was.
+- The commander damage threshold is now automatic by default: half of the starting life chosen for the game, plus 1 (16 with 30 life, 21 with 40). The new game screen shows the threshold for the life you picked. In Impostazioni you can turn "Automatica" off and set a fixed number as before.
+
 ### Fixed
 - Rotating the screen during a game (especially on iPad) no longer leaves the player panels out of place and overlapping, with + and − buttons that could not be pressed: the table now always redraws at the new screen size once the rotation is over. Windows already open, like a player's details, also adapt to the new orientation.
 

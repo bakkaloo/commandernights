@@ -319,7 +319,13 @@ const KEY = 'cn-state-v1';
 const APP_VERSION = '__APP_VERSION__';   // replaced with the release tag by the deploy workflow
 const versionLabel = () => APP_VERSION.startsWith('__') ? 'versione di sviluppo' : APP_VERSION;
 const COLORS = ['#c0533b','#3b78c0','#3f9a62','#8a54b8','#c08a2c','#2f9fa3','#b8487f','#6b7280'];
-const DEFAULT_SETTINGS = {life1v1:40, ffaLife:40, hgLife:60, hgCmdMode:'player', cmdLethal:21, layout:'sides', keepAwake:true, cmdAlsoLife:true};
+// cmdLethal 0 = automatic: half of the game's starting life + 1 (21 with the official 40)
+const DEFAULT_SETTINGS = {life1v1:30, ffaLife:40, hgLife:40, hgCmdMode:'player', cmdLethal:0, layout:'sides', keepAwake:true, cmdAlsoLife:true};
+// reference values shown next to the settings: Commander rules 903.7 (40, also 1v1), Duel Commander (20),
+// Two-Headed Giant Commander as run at official WPN events (60 per team; not in the comprehensive rules)
+const REF_LIFE = {life1v1:'40; Duel Commander 20', ffaLife:'40', hgLife:'60, eventi ufficiali'};
+const autoLethal = life => Math.floor(life/2)+1;
+const lethalFor = life => S.settings.cmdLethal || autoLethal(life);
 /* board layouts, chosen when creating a game; ok(n) = available for n panels */
 const LAYOUTS = {ends:{l:'Fronte a fronte', ok:n=>n<=6}, around:{l:'Tutto intorno', ok:n=>n>=4},
   sides:{l:'Ai lati', ok:n=>n>=3}};
@@ -328,7 +334,7 @@ const COUNTERS = [ // segnalini e designazioni che stanno sul giocatore, non sul
   {k:'energia', l:'Energia'}, {k:'esperienza', l:'Esperienza'}, {k:'rad', l:'Rad', cr:'122.1i'},
   {k:'velocita', l:'Velocità', max:4, cr:'702.179'}, {k:'anello', l:'Tentazioni dell’Anello', cr:'701.54'}];
 
-function blank(){ return {v:2, players:[], groups:[], games:[], settings:{...DEFAULT_SETTINGS}, current:null, lastGroup:null}; }
+function blank(){ return {v:3, players:[], groups:[], games:[], settings:{...DEFAULT_SETTINGS}, current:null, lastGroup:null}; }
 function load(){
   let s=null;
   try{ const raw = localStorage.getItem(KEY); if(raw) s = JSON.parse(raw); }catch(e){}
@@ -380,7 +386,8 @@ function migrate(s){
   if(!Object.hasOwn(LAYOUTS, settings.layout)) settings.layout = 'sides';
   delete settings.rotate;
   s.settings = {...DEFAULT_SETTINGS, ...settings};
-  for(const k of ['life1v1','ffaLife','hgLife','cmdLethal']) if(!(s.settings[k]>0)) s.settings[k]=DEFAULT_SETTINGS[k];
+  for(const k of ['life1v1','ffaLife','hgLife']) if(!(s.settings[k]>0)) s.settings[k]=DEFAULT_SETTINGS[k];
+  if(!(s.settings.cmdLethal>=0)) s.settings.cmdLethal=DEFAULT_SETTINGS.cmdLethal;
   s.players = objs(s.players).filter(p=>p.id); s.players.forEach(normPlayer);
   s.groups = objs(s.groups).filter(g=>g.id); s.groups.forEach(normGroup);
   s.games = objs(s.games).filter(g=>g.id); s.games.forEach(normGame);
@@ -398,6 +405,14 @@ function migrate(s){
       s.groups.push(g); s.games.forEach(x=>x.groupId=g.id); s.lastGroup=g.id;
     }
     s.current=null; s.v=2;
+  }
+  if(s.v<3){
+    // v3: new defaults (life 30 everywhere, automatic commander damage threshold).
+    // Only values still at the old defaults change: a value someone picked stays.
+    const st=s.settings, old={life1v1:40, ffaLife:40, hgLife:60};
+    for(const k of Object.keys(old)) if(st[k]===old[k]) st[k]=DEFAULT_SETTINGS[k];
+    if(st.cmdLethal===21) st.cmdLethal=0;
+    s.v=3;
   }
   if(s.current){
     if(!Object.hasOwn(LAYOUTS, s.current.layout)) s.current.layout = s.settings.layout;
@@ -958,7 +973,8 @@ function viewHome(v){
       : `<button class="btn block" id="newGrp">+ Crea il primo gruppo</button>`}
     <label class="fld">Vita iniziale ${setup.format==='2hg'?'(per squadra)':''}</label>
     <div class="row wrap"><div class="stepper"><button id="lMinus">−</button><b>${setup.life}</b><button id="lPlus">+</button></div>
-      <div class="chipsel" style="margin:0" id="lifeChips">${(setup.format==='2hg'?[30,40,60]:[20,30,40]).map(x=>`<button data-l="${x}" class="${setup.life===x?'on':''}">${x}</button>`).join('')}</div></div>`;
+      <div class="chipsel" style="margin:0" id="lifeChips">${(setup.format==='2hg'?[30,40,60]:[20,30,40]).map(x=>`<button data-l="${x}" class="${setup.life===x?'on':''}">${x}</button>`).join('')}</div></div>
+    <p class="small muted" style="margin:6px 0 0">Soglia danno da comandante: ${lethalFor(setup.life)}${S.settings.cmdLethal?'':' (metà della vita + 1)'}</p>`;
   if(setup.format==='ffa'){
     html+=`<label class="fld">Numero di giocatori</label><div class="stepper"><button id="nMinus">−</button><b>${setup.n}</b><button id="nPlus">+</button></div>`;
   }
@@ -1191,7 +1207,7 @@ function startGame(){
   S.current={id:uid(), format:setup.format, groupId:gr.id, start:Date.now(), startLife:setup.life, seats,
     layout:layoutFam(setup.layout, setupUnits()),
     teams: setup.format==='2hg' ? [{life:setup.life,poison:0,cmd:{}},{life:setup.life,poison:0,cmd:{}}] : null,
-    monarch:null, initiative:null, threat:null, outSeq:0, rules:{lethal:S.settings.cmdLethal, hgCmdMode:S.settings.hgCmdMode}};
+    monarch:null, initiative:null, threat:null, outSeq:0, rules:{lethal:lethalFor(setup.life), hgCmdMode:S.settings.hgCmdMode}};
   save(true);
   openGame(true);
 }
@@ -1937,7 +1953,7 @@ function viewRules(v){
       <li><span class="cr">810.8a</span>Si vince e si perde solo come squadra: se un giocatore perde, perde la squadra.</li>
       <li><span class="cr">810.9</span>Danni, perdita e guadagno di vita colpiscono il singolo giocatore, ma il risultato va sulla vita della squadra.</li>
       <li><span class="cr">704.6b</span>Una squadra con 15 o più segnalini veleno perde.</li>
-      <li><b>2HG + Commander:</b> le regole non fissano una vita iniziale né come contare il danno da comandante in questa combinazione. È una house rule del gruppo. Impostazioni attuali: vita ${S.settings.hgLife} per squadra, danno da comandante ${S.settings.hgCmdMode==='player'?'per singolo giocatore (come 903.10a + 810.9)':'sommato per squadra'}, soglia ${S.settings.cmdLethal}.</li>
+      <li><b>2HG + Commander:</b> le regole non fissano una vita iniziale né come contare il danno da comandante in questa combinazione. È una house rule del gruppo. Impostazioni attuali: vita ${S.settings.hgLife} per squadra, danno da comandante ${S.settings.hgCmdMode==='player'?'per singolo giocatore (come 903.10a + 810.9)':'sommato per squadra'}, soglia ${S.settings.cmdLethal || `${autoLethal(S.settings.hgLife)} (metà della vita + 1)`}.</li>
     </ul>
     <h3>Segnalini e designazioni del giocatore</h3><ul>
       <li><span class="cr">122.1f</span>10 o più segnalini veleno: il giocatore perde.</li>
@@ -1982,12 +1998,16 @@ function viewSettings(v){
   setTitle('Impostazioni');
   const s=S.settings;
   const step=(k,lbl)=>`<label class="fld">${lbl}</label><div class="stepper"><button data-st="${k}" data-d="-1">−</button><b>${s[k]}</b><button data-st="${k}" data-d="1">+</button></div>`;
-  v.innerHTML=`<div class="card"><h2>Vita iniziale proposta</h2><p class="small muted" style="margin-top:-6px">Si può sempre cambiare a inizio partita.</p>
-    ${step('life1v1','1 contro 1')}${step('ffaLife','Tutti contro tutti')}${step('hgLife','2v2, per squadra (house rule)')}</div>
+  const ref=k=>` <span class="muted">(riferimento: ${REF_LIFE[k]})</span>`;
+  v.innerHTML=`<div class="card"><h2>Vita iniziale proposta</h2><p class="small muted" style="margin-top:-6px">Si può sempre cambiare a inizio partita. Tra parentesi il valore di riferimento.</p>
+    ${step('life1v1','1 contro 1'+ref('life1v1'))}${step('ffaLife','Tutti contro tutti'+ref('ffaLife'))}${step('hgLife','2v2, per squadra'+ref('hgLife'))}</div>
   <div class="card"><h2>Partita</h2>
     <label class="fld" style="margin-top:0">Danno da comandante nel 2v2</label><div class="seg" id="cm"><button data-v="player" class="${s.hgCmdMode==='player'?'on':''}">Per giocatore</button><button data-v="team" class="${s.hgCmdMode==='team'?'on':''}">Per squadra</button></div>
     <p class="small muted">"Per giocatore" segue 903.10a e 810.9: ognuno conta il danno subìto e chi arriva alla soglia fa perdere la squadra. "Per squadra" è una house rule.</p>
-    ${step('cmdLethal','Soglia danno da comandante')}
+    <label class="fld">Soglia danno da comandante <span class="muted">(riferimento: 21)</span></label>
+    <label class="row"><input type="checkbox" id="lauto" ${s.cmdLethal?'':'checked'}> Automatica: metà della vita iniziale + 1</label>
+    ${s.cmdLethal ? `<div class="stepper" style="margin-top:8px"><button data-st="cmdLethal" data-d="-1">−</button><b>${s.cmdLethal}</b><button data-st="cmdLethal" data-d="1">+</button></div>`
+      : `<p class="small muted">Con ${s.ffaLife} di vita la soglia è ${autoLethal(s.ffaLife)}; con 40 è 21. Si calcola sulla vita scelta a inizio partita.</p>`}
     <label class="row" style="margin-top:12px"><input type="checkbox" id="ka" ${s.keepAwake?'checked':''}> Schermo sempre acceso durante la partita</label>
     <label class="row" style="margin-top:8px"><input type="checkbox" id="al" ${s.cmdAlsoLife?'checked':''}> Il danno da comandante toglie anche vita</label>
   </div>
@@ -2001,6 +2021,7 @@ function viewSettings(v){
   <p class="small muted" style="text-align:center;margin-top:16px">Commander Nights <b>${esc(versionLabel())}</b> · dati carte da Scryfall · Magic: The Gathering è un marchio di Wizards of the Coast. App non ufficiale.</p>`;
   v.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{ const k=b.dataset.st; s[k]=Math.max(1,s[k]+ +b.dataset.d); save(); setup=null; render(); });
   v.querySelectorAll('#cm button').forEach(b=>b.onclick=()=>{ s.hgCmdMode=b.dataset.v; save(); render(); });
+  $('#lauto').onchange=e=>{ s.cmdLethal = e.target.checked ? 0 : autoLethal(s.ffaLife); save(); setup=null; render(); };
   $('#ka').onchange=e=>{ s.keepAwake=e.target.checked; save(); };
   $('#al').onchange=e=>{ s.cmdAlsoLife=e.target.checked; save(); };
   bindSyncCard(v);
