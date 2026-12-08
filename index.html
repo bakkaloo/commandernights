@@ -127,20 +127,13 @@ svg.board-map text{fill:var(--gold);font-weight:800;text-anchor:middle;dominant-
 .card-grid .nm{font-size:.82rem;margin-top:4px}
 .oracle{white-space:pre-wrap;line-height:1.45;font-size:.95rem}
 .ruling{border-top:1px solid var(--line);padding:8px 0;font-size:.88rem;line-height:1.4}
-.rules h3{font-size:.95rem;color:var(--gold);margin:16px 0 6px}
-.rules p,.rules li{font-size:.9rem;line-height:1.45}
-.rules ul{padding-left:18px;margin:4px 0}
-.wrap.wide{max-width:76rem}
-.rules-tabs{margin-bottom:12px}
-.rules-cols{display:grid;gap:12px;align-items:start}
-.rules-cols>.card{margin-bottom:0}
-@media (max-width:899px){
-  .rules-cols[data-show="rules"]>[data-col="kw"],.rules-cols[data-show="kw"]>[data-col="rules"]{display:none}
-}
-@media (min-width:900px){
-  .rules-tabs{display:none}
-  .rules-cols{grid-template-columns:1fr 1fr}
-}
+.kwlist h3{font-size:.95rem;color:var(--gold);margin:16px 0 6px}
+/* "Consulta" panel over the game table: fixed height, header on top, the body scrolls */
+.rot-box.consult{display:flex;flex-direction:column;overflow:hidden;padding:12px}
+.consult .chead{display:flex;align-items:center;gap:6px;margin-bottom:10px}
+.consult .chead .seg{flex:1;margin:0}
+.consult .chead .ibtn{min-width:44px;min-height:44px;border-radius:12px;background:var(--surface2);font-size:1.2rem;display:flex;align-items:center;justify-content:center}
+.consult .cbody{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .kw{padding:9px 0;border-top:1px solid var(--line)}
 .kw:first-of-type{border-top:0}
 .kw .kn{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
@@ -292,8 +285,6 @@ svg.board-map text{fill:var(--gold);font-weight:800;text-anchor:middle;dominant-
     <button data-tab="partita"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l11 11M13 17l4-4M15 15l5 5M20 4L9 15M11 17l-4-4M9 15l-5 5"/></svg>Partita</button>
     <button data-tab="gruppi"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 17.5L3 7l5 4 4-6 4 6 5-4-1.5 10.5z"/><path d="M5 21h14"/></svg>Gruppi</button>
     <button data-tab="giocatori"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.6a3.4 3.4 0 0 1 0 6.8M17.5 14.6c2.1.6 3.4 2.5 4 5.4"/></svg>Giocatori</button>
-    <button data-tab="carte"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>Carte</button>
-    <button data-tab="regole"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.5 3.5 5v13.5c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5z"/><path d="M12 6.5V20"/></svg>Regole</button>
   </nav>
 </div>
 <div id="game" class="hidden"><div id="board"></div></div>
@@ -925,15 +916,12 @@ function render(){
   const top = nav.stack[nav.stack.length-1];
   $('#backBtn').classList.toggle('hidden', !top);
   const v=$('#view');
-  v.classList.remove('wide');
   if(top){
     if(top.v==='profilo') viewProfile(v, top.id);
     else if(top.v==='gruppo') viewGroup(v, top.id);
-    else if(top.v==='carta') viewCard(v, top.card);
     else if(top.v==='impostazioni') viewSettings(v);
   } else {
-    v.classList.toggle('wide', nav.tab==='regole');   // rules + keywords side by side on large screens
-    ({partita:viewHome, gruppi:viewGroups, giocatori:viewPlayers, carte:viewCards, regole:viewRules})[nav.tab](v);
+    (({partita:viewHome, gruppi:viewGroups, giocatori:viewPlayers})[nav.tab] || viewHome)(v);
   }
   if(seq===renderSeq) main.scrollTop=target;   // skip if the view already redirected with its own render()
 }
@@ -1496,7 +1484,8 @@ function rotSheet(r, onMount){
 }
 function sizeRotBox(box){
   const r=box._r, W=window.innerWidth, H=window.innerHeight, side=(r===90||r===270);
-  Object.assign(box.style, {width:Math.min((side?H:W)-24, 560)+'px', maxHeight:Math.min((side?W:H)-24, 760)+'px',
+  const mw=box._mw||560, mh=box._mh||760, h=Math.min((side?W:H)-24, mh);
+  Object.assign(box.style, {width:Math.min((side?H:W)-24, mw)+'px', maxHeight:h+'px', height:box._fixed?h+'px':'',
     transform:`translate(-50%,-50%) rotate(${r}deg)`});
 }
 /* sheets already open when the screen rotates are resized to the new screen */
@@ -1550,6 +1539,7 @@ function toggleOut(i){
   if(s.out){ s.out=false; s.outAt=null; }
   else { s.out=true; s.outAt=++G.outSeq; if(G.monarch===i) G.monarch=null; if(G.initiative===i) G.initiative=null; }
   save(); refreshAll();
+      if(a==='consult') consultSheet();
   const alive=G.seats.filter(x=>!x.out);
   if(alive.length===1) setTimeout(()=>confirmSheet(`Resta solo ${alive[0].name}. Chiudere la partita?`,'Chiudi partita',endGameSheet),300);
 }
@@ -1557,7 +1547,8 @@ function toggleOut(i){
 /* ---------- menu centrale ---------- */
 function gameMenu(){
   sheet(`<h2>${FORMATS[G.format]} · ${fmtDur(Date.now()-G.start)}</h2>
-    <button class="btn block" data-a="roll">🎲 Chi inizia${G.firstRoll?': '+esc(unitName(G.firstRoll.win)):''}</button>
+    <button class="btn block" data-a="consult">🔍 Consulta carte e parole chiave</button>
+    <button class="btn block" style="margin-top:8px" data-a="roll">🎲 Chi inizia${G.firstRoll?': '+esc(unitName(G.firstRoll.win)):''}</button>
     <button class="btn primary block" style="margin-top:8px" data-a="end">Fine partita</button>
     <button class="btn block" style="margin-top:8px" data-a="exit">Esci (la partita resta salvata)</button>`,(el,close)=>{
     el.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{ close(); const a=b.dataset.a;
@@ -1792,40 +1783,30 @@ function editDeck(p,d){
 /* =========================================================
    Carte (Scryfall)
    ========================================================= */
-let cardQuery='', cardResults=[];
-function viewCards(v){
-  setTitle('Carte');
-  v.innerHTML=`<input class="txt" id="cq" placeholder="Cerca una carta (anche in italiano)" value="${esc(cardQuery)}" autocomplete="off">
-    <p class="small muted">Testo Oracle e rulings da Scryfall.</p><div id="cres"></div>`;
-  const q=$('#cq'), res=$('#cres');
-  const show=()=>{ res.innerHTML = cardResults.length ? `<div class="card">${cardResults.slice(0,40).map((c,i)=>`<button class="list-item" style="width:100%" data-i="${i}">
-      <div class="avatar" style="background-image:url('${esc(cardImgs(c).art)}')"></div><span class="grow" style="text-align:left"><b>${esc(c.name)}</b>${c.printed_name&&c.printed_name!==c.name?` <span class="small muted">(${esc(c.printed_name)})</span>`:''}<br>
-      <span class="small muted">${esc(c.type_line||'')}</span></span></button>`).join('')}</div>` : (cardQuery.length>1?'<div class="empty">Nessun risultato</div>':'');
-    res.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>push({v:'carta',card:cardResults[+b.dataset.i]})); };
-  show();
-  let tm=null;
-  q.oninput=()=>{ clearTimeout(tm); cardQuery=q.value.trim(); if(cardQuery.length<2){ cardResults=[]; show(); return; }
-    tm=setTimeout(async()=>{ res.innerHTML='<p class="small muted">Cerco…</p>'; try{ cardResults=await sfSearch(cardQuery); show(); }catch(e){ res.innerHTML=`<div class="empty">${sfErrMsg(e)}</div>`; } },380); };
-}
-async function viewCard(v,c){
-  setTitle(c.name);
+/* card detail inside the "Consulta" panel: Oracle text, legality and rulings */
+function cardDetailHtml(c){
   const faces = c.card_faces && !c.oracle_text ? c.card_faces : [c];
   const im=cardImgs(c);
-  v.innerHTML=`${im.img?`<img src="${esc(im.img)}" alt="" style="width:100%;max-width:320px;display:block;margin:0 auto 14px;border-radius:14px">`:''}
+  return `${im.img?`<img src="${esc(im.img)}" alt="" style="width:100%;max-width:320px;display:block;margin:0 auto 14px;border-radius:14px">`:''}
     ${faces.map(f=>`<div class="card"><h2>${esc(f.name)} <span class="small muted">${esc(f.mana_cost||'')}</span></h2><div class="small muted" style="margin-bottom:8px">${esc(f.type_line||'')}</div>
       <div class="oracle">${esc(f.oracle_text||'')}</div>${f.power!=null?`<div style="margin-top:8px;font-weight:700">${esc(f.power)}/${esc(f.toughness)}</div>`:''}${f.loyalty?`<div style="margin-top:8px;font-weight:700">Fedeltà ${esc(f.loyalty)}</div>`:''}</div>`).join('')}
     <div class="card"><div class="row"><span class="grow">Commander</span><span class="tag ${c.legalities?.commander==='legal'?'gold':''}">${({legal:'Legale',banned:'Bandita',not_legal:'Non legale',restricted:'Ristretta'})[c.legalities?.commander]||'?'}</span></div>
       <div class="row" style="margin-top:6px"><span class="grow">Identità di colore</span>${pips(c.color_identity)}</div></div>
     <div class="card"><h2>Rulings</h2><div id="rul" class="small muted">Carico…</div></div>
     ${c.scryfall_uri?`<p class="small"><a style="color:var(--gold)" href="${esc(c.scryfall_uri)}" target="_blank" rel="noopener">Apri su Scryfall</a></p>`:''}`;
-  try{ const j=await sf(`/cards/${c.id}/rulings`); const el=$('#rul'); if(!el) return;
-    el.classList.remove('muted','small');
-    el.innerHTML = j.data && j.data.length ? j.data.map(r=>`<div class="ruling"><span class="tag">${esc(r.published_at)}</span> ${esc(r.comment)}</div>`).join('') : '<span class="small muted">Nessun ruling.</span>';
-  }catch(e){ const el=$('#rul'); if(el) el.textContent = e && e.status ? 'Rulings non disponibili al momento, riprova più tardi.' : 'Rulings non disponibili offline.'; }
+}
+const rulingsCache=new Map();   // card id → rulings html: reopening a card in the same session needs no network
+async function loadRulings(el, c){
+  const put=(html, plain)=>{ if(!el.isConnected) return; el.classList.toggle('muted', !!plain); el.classList.toggle('small', !!plain); el.innerHTML=html; };
+  if(rulingsCache.has(c.id)) return put(rulingsCache.get(c.id));
+  try{ const j=await sf(`/cards/${c.id}/rulings`);
+    const html = j.data && j.data.length ? j.data.map(r=>`<div class="ruling"><span class="tag">${esc(r.published_at)}</span> ${esc(r.comment)}</div>`).join('') : '<span class="small muted">Nessun ruling.</span>';
+    rulingsCache.set(c.id, html); put(html);
+  }catch(e){ put(e && e.status ? 'Rulings non disponibili al momento, riprova più tardi.' : 'Rulings non disponibili offline.', true); }
 }
 
 /* =========================================================
-   Regole rapide (Comprehensive Rules del 6 novembre 2026)
+   Parole chiave (Comprehensive Rules del 6 novembre 2026)
    ========================================================= */
 /* Most used keyword abilities and keyword actions: Italian name as printed on cards, English name, rule number and the
    Italian reminder text printed on cards (Scryfall printed_text), with N / [costo] in place of the printed number or cost.
@@ -1883,7 +1864,7 @@ const KEYWORDS=[
     ['Sorvegliare N','Surveil','','Guarda le prime N carte del tuo grimorio, poi mettine un qualsiasi numero nel tuo cimitero e le altre in cima al tuo grimorio in qualsiasi ordine.'],
   ]},
 ];
-let rulesTab='rules', kwQuery='';   // tab shown on phones, keyword filter
+let kwQuery='';   // keyword filter
 function keywordsHtml(){
   const q=kwQuery.toLowerCase();
   const html=KEYWORDS.map(gr=>{
@@ -1894,65 +1875,65 @@ function keywordsHtml(){
   }).join('');
   return html || '<div class="empty">Nessuna parola chiave trovata</div>';
 }
-function viewRules(v){
-  setTitle('Regole rapide');
-  v.innerHTML=`<div class="card"><p class="small muted" style="margin:0">Riassunti per consultazione veloce, dalle Comprehensive Rules in vigore dal 6 novembre 2026. Per una disputa vale il testo completo delle regole.</p></div>
-  <div class="seg rules-tabs" id="rtab"><button data-t="rules" class="${rulesTab==='rules'?'on':''}">Regole</button><button data-t="kw" class="${rulesTab==='kw'?'on':''}">Parole chiave</button></div>
-  <div class="rules-cols" data-show="${rulesTab}">
-  <div class="card rules" data-col="rules">
-    <h3>Commander</h3><ul>
-      <li><span class="cr">903.7</span>Ogni giocatore parte da 40 vita e pesca 7 carte.</li>
-      <li><span class="cr">903.8</span>Tassa: lanciare il comandante dalla zona di comando costa {2} in più per ogni volta che l'hai già lanciato da lì in questa partita.</li>
-      <li><span class="cr">903.9a</span>Se il comandante va nel cimitero o in esilio, il proprietario può rimetterlo nella zona di comando (azione basata sullo stato).</li>
-      <li><span class="cr">903.9b</span>Se andrebbe in mano o nel grimorio, il proprietario può metterlo invece nella zona di comando (sostituzione).</li>
-      <li><span class="cr">903.10a</span>Chi subisce 21 o più danni da combattimento dallo stesso comandante nel corso della partita perde.</li>
-      <li><span class="cr">702.124d</span>Con partner i due comandanti sono indipendenti: tassa separata e danno da comandante contato separatamente per ciascuno.</li>
-      <li><span class="cr">903.4–903.5c</span>Ogni carta del mazzo deve stare nell'identità di colore del comandante; 100 carte esatte, una copia per nome tranne le terre base.</li>
-    </ul>
-    <h3>Two-Headed Giant (2v2)</h3><ul>
-      <li><span class="cr">810.4</span>Ogni squadra ha una vita condivisa (30 nella variante base).</li>
-      <li><span class="cr">810.5</span>Si condividono solo vita e segnalini veleno; mano, mana e permanenti restano di ciascuno. I compagni possono vedere le mani e parlarsi.</li>
-      <li><span class="cr">810.6</span>La squadra che inizia salta la pesca del primo turno.</li>
-      <li><span class="cr">805.4 · 805.10</span>Turno condiviso: la squadra attiva attacca come un unico gruppo, la squadra in difesa blocca insieme.</li>
-      <li><span class="cr">810.8a</span>Si vince e si perde solo come squadra: se un giocatore perde, perde la squadra.</li>
-      <li><span class="cr">810.9</span>Danni, perdita e guadagno di vita colpiscono il singolo giocatore, ma il risultato va sulla vita della squadra.</li>
-      <li><span class="cr">704.6b</span>Una squadra con 15 o più segnalini veleno perde.</li>
-      <li><b>2HG + Commander:</b> le regole non fissano una vita iniziale né come contare il danno da comandante in questa combinazione. È una house rule del gruppo. Impostazioni attuali: vita ${S.settings.hgLife} per squadra, danno da comandante ${S.settings.hgCmdMode==='player'?'per singolo giocatore (come 903.10a + 810.9)':'sommato per squadra'}, soglia ${S.settings.cmdLethal || `${autoLethal(S.settings.hgLife)} (metà della vita + 1)`}.</li>
-    </ul>
-    <h3>Segnalini e designazioni del giocatore</h3><ul>
-      <li><span class="cr">122.1f</span>10 o più segnalini veleno: il giocatore perde.</li>
-      <li><span class="cr">122.1i</span>I segnalini rad fanno innescare un'abilità all'inizio della prima fase principale del giocatore.</li>
-      <li><span class="cr">702.179</span>Velocità: da 1 a 4, sale di 1 (una volta per turno) quando un avversario perde vita durante il tuo turno; a 4 è "velocità massima".</li>
-      <li><span class="cr">701.54</span>L'Anello ti tenta: scegli il tuo Portatore dell'Anello; l'emblema L'Anello guadagna abilità in base a quante volte sei stato tentato.</li>
-      <li><span class="cr">702.131c</span>La benedizione della città è una designazione: la si tiene per il resto della partita, più giocatori possono averla.</li>
-      <li><span class="cr">726.3 · 726.4</span>C'è un solo monarca alla volta; se il monarca lascia la partita diventa monarca il giocatore attivo.</li>
-    </ul>
-    <h3>Azioni basate sullo stato più comuni</h3><ul>
-      <li><span class="cr">704.5a</span>Un giocatore a 0 o meno vita perde.</li>
-      <li><span class="cr">704.5b</span>Chi ha dovuto pescare da un grimorio vuoto perde.</li>
-      <li><span class="cr">704.5c</span>10 o più segnalini veleno: perde (non nel 2HG, vedi 704.6b).</li>
-      <li><span class="cr">704.5f–h</span>Creatura con costituzione 0 o meno, con danno letale segnato o colpita da tocco letale: va al cimitero / è distrutta.</li>
-      <li><span class="cr">704.5i</span>Planeswalker con fedeltà 0: va al cimitero.</li>
-      <li><span class="cr">704.5j</span>Regola delle leggende: due leggendari con lo stesso nome dello stesso controllore, se ne tiene uno.</li>
-      <li><span class="cr">704.5d</span>Una pedina fuori dal campo di battaglia cessa di esistere.</li>
-      <li><span class="cr">704.5q</span>Segnalini +1/+1 e −1/−1 sullo stesso permanente si annullano a coppie.</li>
-    </ul>
-    <h3>Inizio partita e turno</h3><ul>
-      <li><span class="cr">103.1</span>Chi inizia si decide con un metodo condiviso (dado, moneta…): l'app propone il d20 a inizio partita.</li>
-      <li><span class="cr">500.1</span>Inizio (stap, mantenimento, acquisizione), prima fase principale, combattimento, seconda fase principale, finale (sottofase finale, cancellazione).</li>
-    </ul>
-  </div>
-  <div class="card rules" data-col="kw">
-    <p class="small" style="margin:0 0 10px">Non trovi una parola chiave? <a style="color:var(--gold)" href="https://magicthegathering.fandom.com/it/wiki" target="_blank" rel="noopener">Cercala sulla wiki italiana di Magic ›</a></p>
-    <input class="txt" id="kwq" placeholder="Cerca parola chiave (italiano o inglese)" value="${esc(kwQuery)}" autocomplete="off">
-    <p class="small muted" style="margin:8px 0 0">Testo di richiamo come stampato sulle carte italiane. N e [costo] stanno per il numero o il costo indicato sulla carta. Le voci con <span class="tag">riassunto</span> non hanno un testo di richiamo stampato.</p>
-    <div id="kwl">${keywordsHtml()}</div>
-  </div></div>`;
-  v.querySelectorAll('#rtab [data-t]').forEach(b=>b.onclick=()=>{ rulesTab=b.dataset.t;
-    v.querySelectorAll('#rtab [data-t]').forEach(x=>x.classList.toggle('on', x===b));
-    v.querySelector('.rules-cols').dataset.show=rulesTab; });
-  const q=v.querySelector('#kwq');
-  q.oninput=()=>{ kwQuery=q.value.trim(); v.querySelector('#kwl').innerHTML=keywordsHtml(); };
+
+/* =========================================================
+   Consulta: card search and keywords, from the game menu
+   A panel over the table: the game stays open underneath and is not redrawn. Tab, searches,
+   open card, scroll and rotation are kept, so reopening it continues where it was.
+   ========================================================= */
+const CONSULT={tab:'cards', q:'', results:[], card:null, r:0, scroll:{}};
+function consultSheet(){
+  stopHold();
+  const bg=document.createElement('div'); bg.className='rot-bg';
+  bg.innerHTML='<div class="rot-box consult"></div>';
+  const box=bg.firstChild; Object.assign(box, {_r:CONSULT.r, _mw:720, _mh:900, _fixed:true}); sizeRotBox(box);
+  let body=null;
+  const view=()=>CONSULT.tab==='kw' ? 'kw' : CONSULT.card ? 'card' : 'cards';
+  const keep=()=>{ if(body) CONSULT.scroll[view()]=body.scrollTop; };
+  const close=()=>{ keep(); bg.remove(); };
+  bg.addEventListener('click',e=>{ if(e.target===bg) close(); });
+  const draw=()=>{
+    const v=view();
+    box.innerHTML=`<div class="chead">
+        ${v==='card' ? `<button class="btn" data-back>‹ Indietro</button><span class="grow"></span>`
+          : `<div class="seg"><button data-t="cards" class="${v==='cards'?'on':''}">Carte</button><button data-t="kw" class="${v==='kw'?'on':''}">Parole chiave</button></div>`}
+        <button class="ibtn" data-rot aria-label="Ruota verso un altro lato del tavolo">↻</button><button class="ibtn" data-x aria-label="Chiudi">✕</button></div>
+      <div class="cbody"></div>`;
+    body=box.querySelector('.cbody');
+    box.querySelector('[data-x]').onclick=close;
+    box.querySelector('[data-rot]').onclick=()=>{ CONSULT.r=box._r=(box._r+90)%360; sizeRotBox(box); };
+    box.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{ keep(); CONSULT.tab=b.dataset.t; draw(); });
+    const back=box.querySelector('[data-back]'); if(back) back.onclick=()=>{ keep(); CONSULT.card=null; draw(); };
+    if(v==='card'){
+      body.innerHTML=cardDetailHtml(CONSULT.card);
+      loadRulings(body.querySelector('#rul'), CONSULT.card);
+    } else if(v==='cards'){
+      body.innerHTML=`<input class="txt" id="cq" placeholder="Cerca una carta (anche in italiano)" value="${esc(CONSULT.q)}" autocomplete="off">
+        <p class="small muted">Testo Oracle e rulings da Scryfall.</p><div id="cres"></div>`;
+      const q=body.querySelector('#cq'), res=body.querySelector('#cres');
+      const show=()=>{ const rs=CONSULT.results;
+        res.innerHTML = rs.length ? rs.slice(0,40).map((c,i)=>`<button class="list-item" style="width:100%" data-i="${i}">
+          <div class="avatar" style="background-image:url('${esc(cardImgs(c).art)}')"></div><span class="grow" style="text-align:left"><b>${esc(c.name)}</b>${c.printed_name&&c.printed_name!==c.name?` <span class="small muted">(${esc(c.printed_name)})</span>`:''}<br>
+          <span class="small muted">${esc(c.type_line||'')}</span></span></button>`).join('') : (CONSULT.q.length>1?'<div class="empty">Nessun risultato</div>':'');
+        res.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{ keep(); CONSULT.card=rs[+b.dataset.i]; CONSULT.scroll.card=0; draw(); }); };
+      show();
+      let tm=null;
+      q.oninput=()=>{ clearTimeout(tm); CONSULT.q=q.value.trim(); if(CONSULT.q.length<2){ CONSULT.results=[]; show(); return; }
+        tm=setTimeout(async()=>{ const asked=CONSULT.q; res.innerHTML='<p class="small muted">Cerco…</p>';
+          try{ const rs=await sfSearch(asked); if(asked!==CONSULT.q) return; CONSULT.results=rs; if(res.isConnected) show(); }
+          catch(e){ if(res.isConnected) res.innerHTML=`<div class="empty">${sfErrMsg(e)}</div>`; } },380); };
+    } else {
+      body.innerHTML=`<div class="kwlist"><p class="small" style="margin:0 0 10px">Non trovi una parola chiave? <a style="color:var(--gold)" href="https://magicthegathering.fandom.com/it/wiki" target="_blank" rel="noopener">Cercala sulla wiki italiana di Magic ›</a></p>
+        <input class="txt" id="kwq" placeholder="Cerca parola chiave (italiano o inglese)" value="${esc(kwQuery)}" autocomplete="off">
+        <p class="small muted" style="margin:8px 0 0">Testo di richiamo come stampato sulle carte italiane. N e [costo] stanno per il numero o il costo indicato sulla carta. Le voci con <span class="tag">riassunto</span> non hanno un testo di richiamo stampato.</p>
+        <div id="kwl">${keywordsHtml()}</div></div>`;
+      const q=body.querySelector('#kwq');
+      q.oninput=()=>{ kwQuery=q.value.trim(); body.querySelector('#kwl').innerHTML=keywordsHtml(); };
+    }
+    body.scrollTop=CONSULT.scroll[v]||0;
+  };
+  $('#layer').appendChild(bg);
+  draw();
 }
 
 /* =========================================================

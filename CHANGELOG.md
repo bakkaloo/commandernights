@@ -4,8 +4,10 @@
 
 ### Changed
 - In the game menu, "Dadi" is replaced by "Chi inizia": it shows who won the roll for who starts and everyone's d20, and "Mostra sul tavolo" shows the result on the panels again. If the roll was skipped at the start, you can do it from here. The result stays saved with the game in progress, also after leaving and resuming it.
+- Card search and keywords moved into the game: "Consulta carte e parole chiave" in the game menu opens a panel over the table with two tabs, "Carte" (Scryfall search, Oracle text, legality and rulings) and "Parole chiave". The game stays as it is underneath. ↻ turns the panel toward any side of the table, and reopening it brings back the last search, card and tab.
 
 ### Removed
+- The "Carte" and "Regole" tabs at the bottom of the app. Card search and keywords are now in the game menu (see above); the rules summaries (Commander, Two-Headed Giant, counters, state-based actions, turn structure) are gone, including the note on the group's 2v2 house rules.
 - "Minaccia" (the target marking a player as the threat) and "Infamata" (recording the annoying cards someone drew) are gone from the game menu, from the game history and from player profiles, together with the "infamate" stat and the "Carte infami più tirate" list. The general dice (D4–D20) are gone too.
 
 ## v0.5.1 — 2026-12-08
