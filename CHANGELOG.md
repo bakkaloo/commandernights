@@ -4,9 +4,11 @@
 
 ### Added
 - Shared save without accounts: in Impostazioni → "Salvataggio condiviso" you create a group code and send it to your friends with "Invita amici" (link or code). Every device connected to the same code sees and edits the same groups, players, decks and games, and changes arrive within a minute or right away with "Sincronizza ora". Without the code nobody can access the data. Settings and the game in progress stay on each device. When a device that already has data joins, you choose whether to merge it with the shared data or replace it. Works offline: changes are sent when the connection comes back.
+- Online backups of the shared save: in Impostazioni → "Salvataggio condiviso" → "Backup online e ripristino" you see the backups saved with the group code and can restore any of them. The app makes one every day, one right before every deletion (so a group, player or game deleted by mistake can always be brought back) and one before every restore, so a restore can be undone too. "Crea backup ora" makes one on demand. Backups can't be changed or deleted by anyone.
 
 ### Changed
 - With the shared save on, "Cancella tutti i dati" disconnects the device first and leaves the shared data online untouched. Importing a backup replaces the shared data too, and the confirmation says so.
+- The "Backup" card in Impostazioni is now called "Backup su file", to tell it apart from the online backups.
 
 ## v0.4.1 — 2026-12-08
 

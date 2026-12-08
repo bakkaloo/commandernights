@@ -441,7 +441,7 @@ const syncOn = () => syncReady() && !!SY.code;
 function loadSync(){
   try{ const s=JSON.parse(localStorage.getItem(SYNC_KEY)||'null');
     if(s && RX_CODE.test(s.code)) return {code:s.code, cursor:typeof s.cursor==='string'?s.cursor:null,
-      known:s.known && typeof s.known==='object' ? s.known : {}, last:num(s.last)}; }catch(e){}
+      known:s.known && typeof s.known==='object' ? s.known : {}, last:num(s.last), bkDay:typeof s.bkDay==='string'?s.bkDay:null}; }catch(e){}
   return {code:null, cursor:null, known:{}, last:null};
 }
 function saveSync(){ try{ if(SY.code) localStorage.setItem(SYNC_KEY, JSON.stringify(SY)); else localStorage.removeItem(SYNC_KEY); }catch(e){} }
@@ -545,8 +545,10 @@ async function syncNow(manual){
     // S before SY: an entity marked as known but missing from S would be sent as deleted
     if(changed && !writeLocal()) return;
     saveSync();
+    await bkSafe(bkFlushPending);   // before the deletions it protects reach the server
     const sent=await syncPush();
     SY.last=Date.now(); syncErr=''; saveSync();
+    await bkSafe(bkDaily);
     if(changed) refreshAfterSync();
     if(manual) toast(changed||sent ? 'Dati sincronizzati' : 'Già tutto aggiornato');
   }catch(e){
@@ -587,7 +589,7 @@ function connectSync(code, keepLocal){
   SY={code, cursor:null, known:{}, last:null}; syncErr=''; saveSync();
   return syncNow(true);
 }
-function disconnectSync(){ clearTimeout(syncTimer); SY={code:null, cursor:null, known:{}, last:null}; syncErr=''; saveSync(); }
+function disconnectSync(){ clearTimeout(syncTimer); bkSetPending(null); SY={code:null, cursor:null, known:{}, last:null}; syncErr=''; saveSync(); }
 function createSyncCode(){
   connectSync(newCode(), true).then(()=>{ render(); if(SY.code) inviteSheet(); });
 }
@@ -653,6 +655,138 @@ document.addEventListener('visibilitychange',()=>{ if(syncOn() && (document.visi
 window.addEventListener('online',()=>syncNow());
 setInterval(()=>{ if(document.visibilityState==='visible') syncNow(); }, 60000);
 
+/* ---------- backup online ----------
+   Snapshots of players, groups and games stored with the group code: metadata in
+   gruppi/{code}/backup/{id}, the snapshot JSON (gzip + base64 when the browser supports it) in
+   chunks under the 1 MiB document limit in gruppi/{code}/backupParti/{id}-{n}. Backups are
+   create-only (firestore.rules), so nobody can overwrite or delete them, not even by mistake.
+   One automatic backup per day (skipped when nothing changed since the last one), one right
+   before every deletion (queued on the device, so it also works offline) and one before every restore. */
+const BK_PEND_KEY = 'cn-backup-pending';
+const BK_CHUNK = 800000, BK_MAX_PARTS = 10, RX_BK_ID = /^[dmxr]-[a-z0-9-]{1,40}$/;
+const BK_KINDS = {d:'Automatico', m:'Manuale', x:'Prima di un\'eliminazione', r:'Prima di un ripristino'};
+const localDay = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+const snapshotJson = () => JSON.stringify({v:S.v, players:S.players, groups:S.groups, games:S.games});
+
+async function gzipB64(str){
+  if(typeof CompressionStream!=='function') return [str, false];
+  const u=new Uint8Array(await new Response(new Blob([str]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+  let b=''; for(let i=0;i<u.length;i+=0x8000) b+=String.fromCharCode.apply(null, u.subarray(i,i+0x8000));
+  return [btoa(b), true];
+}
+async function gunzipB64(s){
+  if(typeof DecompressionStream!=='function') throw new Error('no gzip');
+  const u=Uint8Array.from(atob(s), c=>c.charCodeAt(0));
+  return new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+}
+async function bkCreate(kind, json, id){
+  id ||= kind + '-' + Date.now().toString(36) + '-' + uid().slice(0,4);
+  const o=JSON.parse(json), [body,z]=await gzipB64(json), parts=[];
+  for(let i=0;i<body.length || !parts.length;i+=BK_CHUNK) parts.push(body.slice(i,i+BK_CHUNK));
+  if(parts.length>BK_MAX_PARTS) throw Object.assign(new Error('too big'), {status:413});
+  const base=`${fsDocs()}/gruppi/${SY.code}`, int=n=>({integerValue:String(n)});
+  const writes=parts.map((p,i)=>({update:{name:`${base}/backupParti/${id}-${i}`, fields:{data:{stringValue:p}}}, currentDocument:{exists:false}}));
+  writes.push({update:{name:`${base}/backup/${id}`, fields:{k:{stringValue:kind}, n:int(parts.length), z:{booleanValue:z}, h:{stringValue:hash53(json)},
+      np:int(arr(o.players).length), ng:int(arr(o.groups).length), nm:int(arr(o.games).length)}},
+    updateTransforms:[{fieldPath:'u', setToServerValue:'REQUEST_TIME'}], currentDocument:{exists:false}});
+  await fsPost(':commit', {writes});   // atomic: either the whole backup is there or nothing
+  return id;
+}
+async function bkList(limit){
+  const q={from:[{collectionId:'backup'}], orderBy:[{field:{fieldPath:'u'}, direction:'DESCENDING'}], limit};
+  const r=await fsPost(`/gruppi/${SY.code}:runQuery`, {structuredQuery:q});
+  const n=v=>Math.max(0, parseInt(v?.integerValue,10)||0);
+  return r.filter(x=>x.document).map(({document:d})=>{ const f=d.fields||{};
+    return {id:d.name.split('/').pop(), k:f.k?.stringValue, u:f.u?.timestampValue, n:n(f.n), z:!!f.z?.booleanValue,
+      h:f.h?.stringValue, np:n(f.np), ng:n(f.ng), nm:n(f.nm)}; }).filter(b=>RX_BK_ID.test(b.id) && b.n>=1 && b.n<=BK_MAX_PARTS);
+}
+async function bkLoad(b){
+  const base=`${fsDocs()}/gruppi/${SY.code}/backupParti/${b.id}-`;
+  const names=Array.from({length:b.n}, (_,i)=>base+i);
+  const r=await fsPost(':batchGet', {documents:names});
+  const by=new Map(r.filter(x=>x.found).map(x=>[x.found.name, x.found.fields?.data?.stringValue]));
+  if(names.some(n=>typeof by.get(n)!=='string')) throw new Error('missing part');
+  const body=names.map(n=>by.get(n)).join('');
+  const o=JSON.parse(b.z ? await gunzipB64(body) : body);
+  // same validation as a backup file; without v, migrate() would treat it as v1 data
+  const d=migrate({v:num(o.v)||2, players:o.players, groups:o.groups, games:o.games});
+  return {players:d.players, groups:d.groups, games:d.games};
+}
+function bkPending(){ try{ return JSON.parse(localStorage.getItem(BK_PEND_KEY)||'null'); }catch(e){ return null; } }
+function bkSetPending(p){ try{ if(p) localStorage.setItem(BK_PEND_KEY, JSON.stringify(p)); else localStorage.removeItem(BK_PEND_KEY); }catch(e){} }
+/* called right before a confirmed deletion: the snapshot still holds what is about to be deleted */
+function bkBeforeDelete(){
+  if(!syncOn()) return;
+  if(bkPending()?.code===SY.code) return;   // the older snapshot not sent yet already holds everything
+  bkSetPending({code:SY.code, json:snapshotJson()});
+}
+async function bkFlushPending(){
+  const p=bkPending(); if(!p) return;
+  if(p.code===SY.code && typeof p.json==='string'){
+    try{ await bkCreate('x', p.json); }catch(e){ if(e.status!==413) throw e; }   // too big: retrying would never work
+  }
+  bkSetPending(null);
+}
+async function bkDaily(){
+  const day=localDay(), id='d-'+day; if(SY.bkDay===day) return;
+  if(S.players.length+S.groups.length+S.games.length){
+    const r=await fsPost(':batchGet', {documents:[`${fsDocs()}/gruppi/${SY.code}/backup/${id}`]});
+    const done=r.some(x=>x.found);   // another device already made today's backup
+    const json=snapshotJson(), [last]=done ? [] : await bkList(1);
+    if(!done && (!last || last.h!==hash53(json))) await bkCreate('d', json, id);
+  }
+  SY.bkDay=day; saveSync();
+}
+/* a failing backup never blocks the sync of the data itself */
+async function bkSafe(f){ try{ await f(); }catch(e){} }
+const bkErrText = e => !e.status ? 'Offline: il backup online richiede la connessione'
+  : e.status===403 ? 'Accesso negato dal server: le regole di Firestore vanno aggiornate per i backup'
+  : e.status===413 ? 'I dati sono troppo grandi per un backup online: esporta un backup su file'
+  : 'Errore del server: riprova più tardi';
+const fmtWhen = iso => new Date(iso).toLocaleString('it-IT',{weekday:'short', day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'});
+
+function backupSheet(){
+  sheet(`<h2>Backup online</h2>
+    <p class="small muted">Copie di gruppi, giocatori, mazzi e partite salvate insieme al codice del gruppo. L'app ne crea una ogni giorno e una prima di ogni eliminazione. I backup non si possono modificare né cancellare.</p>
+    <button class="btn primary block" data-new>Crea backup ora</button>
+    <div id="bkl" style="margin-top:12px"><p class="small muted">Caricamento…</p></div>
+    <button class="btn block" data-x style="margin-top:8px">Chiudi</button>`,(el,close)=>{
+    el.querySelector('[data-x]').onclick=close;
+    const list=el.querySelector('#bkl');
+    const paint=async()=>{
+      let bs;
+      try{ bs=await bkList(30); }catch(e){ list.innerHTML=`<p class="small muted">${esc(bkErrText(e))}</p>`; return; }
+      if(!bs.length){ list.innerHTML='<p class="small muted">Ancora nessun backup online.</p>'; return; }
+      list.innerHTML=`<p class="small muted">Tocca un backup per ripristinarlo. Ultimi ${bs.length}:</p>`+bs.map((b,i)=>`<button class="list-item" style="width:100%" data-b="${i}">
+        <span class="grow" style="text-align:left"><b>${esc(b.u?fmtWhen(b.u):'–')}</b><br>
+        <span class="small muted">${esc(BK_KINDS[b.k]||'Backup')} · ${b.ng} gruppi · ${b.np} giocatori · ${b.nm} partite</span></span>${CHEVRON}</button>`).join('');
+      list.querySelectorAll('[data-b]').forEach(x=>x.onclick=()=>{ close(); confirmRestore(bs[+x.dataset.b]); });
+    };
+    const nb=el.querySelector('[data-new]');
+    nb.onclick=async()=>{
+      nb.disabled=true;
+      try{ await bkCreate('m', snapshotJson()); toast('Backup creato'); paint(); }
+      catch(e){ toast(bkErrText(e)); }
+      nb.disabled=false;
+    };
+    paint();
+  });
+}
+function confirmRestore(b){
+  confirmSheet(`Ripristinare il backup di ${b.u?fmtWhen(b.u):'–'} (${b.ng} gruppi, ${b.np} giocatori, ${b.nm} partite)? Gruppi, giocatori, mazzi e partite tornano com'erano allora, anche sugli altri dispositivi collegati. Prima viene fatto un backup dei dati attuali, così puoi tornare indietro.`,
+    'Ripristina', ()=>restoreBackup(b), true);
+}
+async function restoreBackup(b){
+  toast('Ripristino in corso…');
+  let d;
+  try{ d=await bkLoad(b); }catch(e){ toast(e.status ? bkErrText(e) : !navigator.onLine ? bkErrText(e) : 'Backup illeggibile su questo dispositivo'); return; }
+  // the current data is saved first: if that fails, nothing is touched
+  try{ await bkCreate('r', snapshotJson()); }catch(e){ toast(bkErrText(e)); return; }
+  S.players=d.players; S.groups=d.groups; S.games=d.games;
+  if(S.lastGroup && !S.groups.some(g=>g.id===S.lastGroup)) S.lastGroup=null;
+  setup=null; save(true); render(); toast('Backup ripristinato');
+}
+
 /* ---------- utility ---------- */
 function $(s){ return document.querySelector(s); }
 function uid(){ return Math.random().toString(36).slice(2,10) + Date.now().toString(36).slice(-4); }
@@ -709,7 +843,7 @@ function confirm3(what, detail, onOk){
   const go=i=>{ sheet(`<p class="small muted" style="margin:0 0 4px">Conferma ${i+1} di 3</p><h2>${esc(steps[i])}</h2>
       <div class="row"><button class="btn grow" data-x>Annulla</button><button class="btn grow danger" data-ok>${i<2?'Sì, continua':'Elimina'}</button></div>`,(el,close)=>{
       el.querySelector('[data-x]').onclick=close;
-      el.querySelector('[data-ok]').onclick=()=>{ close(); if(i<2) setTimeout(()=>go(i+1),120); else onOk(); };
+      el.querySelector('[data-ok]').onclick=()=>{ close(); if(i<2) setTimeout(()=>go(i+1),120); else { bkBeforeDelete(); onOk(); } };
     }); };
   go(0);
 }
@@ -1832,8 +1966,8 @@ function viewSettings(v){
     <label class="row" style="margin-top:8px"><input type="checkbox" id="al" ${s.cmdAlsoLife?'checked':''}> Il danno da comandante toglie anche vita</label>
   </div>
   ${syncCardHtml()}
-  <div class="card"><h2>Backup</h2>
-    <p class="small muted">I dati restano su questo dispositivo. Esporta un backup ogni tanto, o per passare i dati da un dispositivo all'altro.</p>
+  <div class="card"><h2>Backup su file</h2>
+    <p class="small muted">${syncOn() ? 'Una copia dei dati in un file, da tenere dove vuoi. I backup online sono nel salvataggio condiviso qui sopra.' : 'I dati restano su questo dispositivo. Esporta un backup ogni tanto, o per passare i dati da un dispositivo all\'altro.'}</p>
     <div class="row"><button class="btn grow" id="exp">Esporta backup</button><label class="btn grow" style="text-align:center">Importa backup<input type="file" id="imp" accept="application/json,.json" class="hidden"></label></div>
     <p class="small muted">${S.groups.length} gruppi · ${S.players.length} giocatori · ${S.games.length} partite salvate</p>
   </div>
@@ -1861,6 +1995,7 @@ function syncCardHtml(){
     <p class="small muted">Collegato al codice <b>${esc(SY.code.slice(0,4))}-…</b>. Impostazioni e partita in corso restano solo su questo dispositivo.</p>
     <p class="small" id="syncSt">${esc(syncStatusText())}</p>
     <div class="row"><button class="btn grow" id="syNow">Sincronizza ora</button><button class="btn grow primary" id="syInv">Invita amici</button></div>
+    <button class="btn block" id="syBk" style="margin-top:8px">Backup online e ripristino</button>
     <button class="btn block" id="syOff" style="margin-top:8px">Scollega questo dispositivo</button></div>`;
 }
 function bindSyncCard(v){
@@ -1869,6 +2004,7 @@ function bindSyncCard(v){
   on('syJoin', joinSheet);
   on('syNow', ()=>{ syncNow(true); paintSyncStatus(); });
   on('syInv', inviteSheet);
+  on('syBk', backupSheet);
   on('syOff', ()=>confirmSheet('Scollegare questo dispositivo? I dati restano qui e online, ma non verranno più sincronizzati.','Scollega',()=>{ disconnectSync(); render(); }));
 }
 async function exportBackup(){

@@ -17,5 +17,30 @@ service cloud.firestore {
       // deletions are tombstones (del: true), documents are never removed
       allow delete: if false;
     }
+
+    // Online backups: metadata in backup/{id}, the snapshot in backupParti/{id}-{n}.
+    // Create-only: once written, a backup can be neither overwritten nor deleted.
+    match /gruppi/{code}/backup/{id} {
+      allow read: if code.matches('^[A-Z2-9]{20,64}$');
+      allow create: if code.matches('^[A-Z2-9]{20,64}$')
+        && id.matches('^[dmxr]-[a-z0-9-]{1,40}$')
+        && request.resource.data.keys().hasOnly(['k', 'n', 'z', 'h', 'np', 'ng', 'nm', 'u'])
+        && request.resource.data.k is string && request.resource.data.k.size() == 1
+        && request.resource.data.n is int && request.resource.data.n >= 1 && request.resource.data.n <= 10
+        && request.resource.data.z is bool
+        && request.resource.data.h is string && request.resource.data.h.size() < 20
+        && request.resource.data.np is int && request.resource.data.ng is int && request.resource.data.nm is int
+        && request.resource.data.u == request.time;
+      allow update, delete: if false;
+    }
+    match /gruppi/{code}/backupParti/{id} {
+      allow read: if code.matches('^[A-Z2-9]{20,64}$');
+      allow create: if code.matches('^[A-Z2-9]{20,64}$')
+        && id.matches('^[dmxr]-[a-z0-9-]{1,40}-[0-9]$')
+        && request.resource.data.keys().hasOnly(['data'])
+        && request.resource.data.data is string
+        && request.resource.data.data.size() <= 800000;
+      allow update, delete: if false;
+    }
   }
 }

@@ -11,6 +11,22 @@ the same data without accounts. Access works with a secret group code:
 - The app talks to the Firestore REST API with `fetch`, so there is no SDK to load. Settings, the game in progress and
   the last used group stay on each device.
 
+## Online backups
+
+Snapshots of all players, groups and games are kept with the same group code:
+
+- `gruppi/{code}/backup/{id}` holds the metadata: `k` kind (`d` daily, `m` manual, `x` before a deletion,
+  `r` before a restore), `n` number of parts, `z` gzip on/off, `h` hash of the snapshot, `np`/`ng`/`nm` counts,
+  `u` server time.
+- `gruppi/{code}/backupParti/{id}-{n}` holds the snapshot JSON (gzip + base64), split into parts of at most 800 KB
+  to stay under the 1 MiB document limit. Metadata and parts are written in a single atomic commit.
+- The rules make backups create-only: they can be neither overwritten nor deleted, by the app or by anyone else.
+- The app makes one automatic backup per day (first sync of the day, skipped if nothing changed since the last
+  backup), one right before every confirmed deletion and one before every restore. Restoring replaces players,
+  groups and games on every connected device.
+- Backups are never removed, so storage grows slowly over time (a compressed snapshot is usually tens of KB).
+  The Spark plan includes 1 GiB.
+
 ## Setup
 
 1. In the [Firebase console](https://console.firebase.google.com/) create a project. Google Analytics is not needed.
