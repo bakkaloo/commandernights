@@ -83,6 +83,13 @@ table.rank th{font-size:.74rem;color:var(--muted);text-align:right;font-weight:6
 table.rank th:nth-child(2),table.rank td:nth-child(2){text-align:left}
 table.rank td{padding:9px 4px;text-align:right;border-top:1px solid var(--line)}
 table.rank td.pos{color:var(--gold);font-weight:800;text-align:center;width:28px}
+.wr-head{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.wr-deck{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.wr-deck .grow{min-width:0}
+.wr-deck b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wr-bar{height:5px;border-radius:3px;background:var(--surface2);margin-top:5px;overflow:hidden}
+.wr-bar i{display:block;height:100%;background:var(--gold)}
+.wr-pct{font-weight:800;min-width:44px;text-align:right}
 .empty{text-align:center;color:var(--muted);padding:28px 10px}
 .slot{display:flex;align-items:center;gap:10px;padding:8px;border-radius:12px;background:var(--bg);border:1px solid var(--line);margin-bottom:8px}
 .slot .num{width:22px;text-align:center;color:var(--muted);font-weight:700}
@@ -1793,6 +1800,37 @@ const fmtPts = x => (Math.round(x*10)/10).toLocaleString('it-IT');
 /* "3°", or "3° =" when someone else finished at the same place */
 const placeLabel = (g,s) => s.place+'°'+(g.seats.filter(x=>x.place===s.place).length>1?' =':'');
 const RANK_NOTE = `<p class="small muted">Pt = avversari battuti. TCT: 1° su 4 = 3 punti, 2° = 2, 3° = 1, ultimo = 0. Chi esce nello stesso momento finisce a pari merito e si divide i punti di quelle posizioni (3° e 4° insieme = 0,5 a testa; i primi a pari merito pareggiano). 1v1: chi vince prende 1 punto. 2v2: la squadra vincente prende 2 punti a testa. Pareggio di tutta la partita: 0 punti. P = partite, V = vittorie, Pa = pareggi. Gli ospiti non entrano in classifica.</p>`;
+/* win rate of each registered player, split by the deck played. Games keep deckId, deckLabel and the commander names,
+   so a deck deleted (or renamed) later still shows up, with the name it had in its last game. */
+function deckWinRates(f){
+  const m={};
+  gamesWhere(f).forEach(g=>g.seats.forEach(s=>{ if(!s.pid||!player(s.pid)) return;
+    const x=m[s.pid] ||= {pid:s.pid,games:0,wins:0,draws:0,decks:{}};
+    x.games++; if(s.won) x.wins++; if(s.draw) x.draws++;
+    const key = s.deckId || (s.commanders&&s.commanders.length ? 'c:'+s.commanders.join(' + ') : '-');
+    const d = x.decks[key] ||= {key,deckId:s.deckId||null,label:'',art:'',games:0,wins:0,draws:0,last:''};
+    d.games++; if(s.won) d.wins++; if(s.draw) d.draws++;
+    if(g.date>=d.last){ d.last=g.date; d.label=s.deckLabel||(s.commanders||[]).join(' + '); d.art=s.art||''; } }));
+  const pct=x=>x.wins/x.games;
+  return Object.values(m).map(x=>{ const p=player(x.pid);
+    x.decks=Object.values(x.decks).map(d=>{ const cur=d.deckId?p.decks.find(k=>k.id===d.deckId):null;
+      if(cur){ d.label=deckLabel(cur); d.art=deckArt(cur)||d.art; d.ci=deckCI(cur); }
+      if(d.key==='-') d.label='Senza comandante';
+      return d; }).sort((a,b)=>b.games-a.games||pct(b)-pct(a));
+    return x; }).sort((a,b)=>pct(b)-pct(a)||b.games-a.games);
+}
+function winRateView(f){
+  const st=deckWinRates(f);
+  if(!st.length) return '<div class="card"><div class="empty">Ancora nessuna partita salvata con giocatori registrati.</div></div>';
+  const pc=x=>Math.round(100*x.wins/x.games);
+  return st.map(x=>{ const p=player(x.pid);
+    return `<div class="card"><div class="wr-head" data-p="${x.pid}">${avatarHtml(p,'sm')}<b class="grow">${esc(p.name)}</b>
+      <span class="small muted">${x.wins}/${x.games} vinte</span><span class="wr-pct">${pc(x)}%</span></div>
+      ${x.decks.map(d=>`<div class="wr-deck"><div class="avatar sm" style="${d.art?`background-image:url('${esc(d.art)}')`:'background:#444'}"></div>
+        <span class="grow"><b>${esc(d.label||'Mazzo')}</b><span class="small muted">${d.ci&&d.ci.length?pips(d.ci)+' ':''}${d.games} ${d.games===1?'partita':'partite'} · ${d.wins} ${d.wins===1?'vinta':'vinte'}${d.draws?` · ${d.draws} ${d.draws===1?'pareggio':'pareggi'}`:''}${d.deckId&&!p.decks.some(k=>k.id===d.deckId)?' · eliminato':''}</span>
+        <div class="wr-bar"><i style="width:${pc(d)}%"></i></div></span><span class="wr-pct">${pc(d)}%</span></div>`).join('')}</div>`; }).join('')
+    + `<p class="small muted">% di vittorie sulle partite giocate con ogni mazzo, nel formato scelto sopra. I pareggi non contano come vittorie. Gli ospiti non sono inclusi.</p>`;
+}
 function historyItem(g,focusPid){
   const me = focusPid ? g.seats.find(s=>s.pid===focusPid) : null;
   let body;
@@ -1847,19 +1885,22 @@ function editGroup(gr, after){
     setTimeout(()=>el.querySelector('#gn').focus(),100);
   });
 }
-let groupFilter='all';
+let groupFilter='all', groupTab='rank';
 function viewGroup(v,id){
   const gr=group(id); if(!gr){ nav.stack.pop(); return render(); }
   setTitle(gr.name);
   const games=gamesWhere({groupId:id, format:groupFilter}).slice().reverse();
   v.innerHTML=`<div class="seg" style="margin-bottom:12px" id="gf">${['all','1v1','ffa','2hg'].map(f=>`<button data-f="${f}" class="${groupFilter===f?'on':''}">${f==='all'?'Tutte':f==='ffa'?'TCT':f==='2hg'?'2v2':'1v1'}</button>`).join('')}</div>
-    <div class="card"><h2>Classifica</h2>${rankTable(statsFor({groupId:id, format:groupFilter}))}</div>${RANK_NOTE}
+    <div class="seg" style="margin-bottom:12px" id="gt"><button data-t="rank" class="${groupTab==='rank'?'on':''}">Classifica</button><button data-t="wr" class="${groupTab==='wr'?'on':''}">Win rate per mazzo</button></div>
+    ${groupTab==='wr' ? winRateView({groupId:id, format:groupFilter}) : `<div class="card"><h2>Classifica</h2>${rankTable(statsFor({groupId:id, format:groupFilter}))}</div>${RANK_NOTE}
     <div class="card"><h2>Storico</h2>${games.length?games.map(g=>historyItem(g)).join(''):'<p class="muted small">Nessuna partita.</p>'}</div>
     <div class="card"><h2>Membri</h2>${gr.members.map(pid=>{ const p=player(pid); if(!p) return ''; return `<div class="list-item">${avatarHtml(p,'sm')}<span class="grow"><b>${esc(p.name)}</b></span><button class="btn" data-rm="${pid}">Togli</button></div>`; }).join('')||'<p class="small muted">Nessun membro.</p>'}
       <button class="btn block" style="margin-top:8px" id="addM">+ Aggiungi giocatore</button></div>
-    <div class="row"><button class="btn grow" id="ren">Rinomina</button><button class="btn danger grow" id="delG">Elimina gruppo</button></div>`;
+    <div class="row"><button class="btn grow" id="ren">Rinomina</button><button class="btn danger grow" id="delG">Elimina gruppo</button></div>`}`;
   v.querySelectorAll('#gf button').forEach(b=>b.onclick=()=>{ groupFilter=b.dataset.f; render(); });
-  v.querySelectorAll('tr[data-p]').forEach(r=>r.onclick=()=>push({v:'profilo',id:r.dataset.p}));
+  v.querySelectorAll('#gt button').forEach(b=>b.onclick=()=>{ groupTab=b.dataset.t; render(); });
+  v.querySelectorAll('tr[data-p],.wr-head[data-p]').forEach(r=>r.onclick=()=>push({v:'profilo',id:r.dataset.p}));
+  if(groupTab==='wr') return;
   bindHistory(v);
   v.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ gr.members=gr.members.filter(x=>x!==b.dataset.rm); save(true); render(); });
   $('#addM').onclick=()=>{ const out=S.players.filter(p=>!gr.members.includes(p.id));
