@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.7.0 — 2026-12-23
+
 ### Added
 - "Win rate per mazzo" tab in each group, next to the leaderboard: every player's win rate, overall and split by the deck they played, with games, wins and draws for each deck. It follows the format filter (Tutte, 1v1, TCT, 2v2), includes all games already saved, and still lists decks deleted afterwards. Tap a player to open their profile.
 
