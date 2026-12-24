@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+- In 2v2, the two players of a team can swap places during a game: tap ⇄ next to the team in "Posti e disposizione" (game menu). Life, commander damage, tax and counters stay with each player. Dragging ≡ still swaps the two teams' sides.
+
+### Changed
+- In 2v2, the table map in the game setup and in "Posti e disposizione" now shows where each of the four players sits (1 to 4), not only the side of each team.
+
 ## v0.8.1 — 2026-12-24
 
 ### Added
