@@ -140,6 +140,7 @@ svg.board-map text{fill:var(--gold);font-weight:800;text-anchor:middle;dominant-
 .slot .num{flex:none;width:26px;height:26px;line-height:26px;border-radius:7px;background:#2a2415;color:var(--gold);font-weight:800}
 .slot .drag{flex:none;align-self:stretch;display:flex;align-items:center;justify-content:center;width:44px;margin:-8px -8px -8px 0;
   color:var(--muted);touch-action:none;cursor:grab}
+.slot .swap{flex:none;min-width:44px;min-height:44px;padding:0;font-size:1.2rem}
 .slot.dragging{transition:none;z-index:5;box-shadow:0 8px 24px rgba(0,0,0,.5);border-color:var(--gold)}
 .slot.dragging .drag{cursor:grabbing;color:var(--gold)}
 .draw-pool{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;min-height:62px;padding:10px;border:1px dashed var(--line);border-radius:12px;margin-bottom:12px}
@@ -471,6 +472,8 @@ function migrate(s){
     // seat order on the board (added in 0.6): a permutation of the units, otherwise the original order
     const nu = s.current.format==='2hg' ? 2 : s.current.seats.length, o = arr(s.current.order);
     if(o.length!==nu || new Set(o).size!==nu || o.some(x=>!Number.isInteger(x) || x<0 || x>=nu)) s.current.order=[...Array(nu).keys()];
+    // 2v2: teams whose two players swapped places on the board (added in 0.9), otherwise the original order
+    s.current.flip = [0,1].map(u=>arr(s.current.flip)[u]===true);
     delete s.current.view;   // seat order/orientation from v0.3.0, replaced by the layout chosen at setup
   }
   return s;
@@ -1098,9 +1101,18 @@ function personGlyph(k,w,h){
   const s=Math.min(w,h)*0.4/20;
   return `<g class="gl" transform="scale(${s})"><circle cx="0" cy="-3" r="4.5" vector-effect="non-scaling-stroke"/><path d="M-8 9a8 7 0 0 1 16 0z" vector-effect="non-scaling-stroke"/></g>`;
 }
-function seatLabel(k,w,h,r){   // seat number (team letter in 2v2), upright for whoever reads the setup
+/* 2v2 cell: team letter, and below it the seat numbers of its two players, each on the half of the panel
+   they get on the board (left and right as seen by them); upright for whoever reads the map */
+function teamLabel(letter,k,w,h,r){
+  const t=(x,y,fs,s,o)=>`<text class="n" font-size="${fs}" fill-opacity="${o}" transform="translate(${x} ${y}) rotate(${-r})">${s}</text>`;
+  const fs=Math.min(w/2,h)*0.42;
+  return `<path d="M0 ${h*0.02}V${h*0.42}" stroke="currentColor" stroke-opacity=".4" vector-effect="non-scaling-stroke"/>`
+    + t(0,-h*0.24,fs,letter,.6) + t(-w/4,h*0.2,fs,2*k+1,1) + t(w/4,h*0.2,fs,2*k+2,1);
+}
+function seatLabel(k,w,h,r){   // seat number (with the team letter in 2v2), upright for whoever reads the setup
+  if(setup.format==='2hg') return teamLabel(k?'B':'A',k,w,h,r);
   const fs=Math.min(w,h)*0.5;
-  return `<text class="n" font-size="${fs}" transform="rotate(${-r})">${setup.format==='2hg'?(k?'B':'A'):k+1}</text>`;
+  return `<text class="n" font-size="${fs}" transform="rotate(${-r})">${k+1}</text>`;
 }
 function swapUnits(a,b){
   const idx = u => setup.format==='2hg' ? [2*u,2*u+1] : [u];
@@ -1114,7 +1126,7 @@ function paintSeating(box){
     <div class="lay-opts">${opts.map(f=>`<button data-lay="${f}" class="${f===fam?'on':''}" aria-pressed="${f===fam}">${boardSvg(f,n,personGlyph)}<span>${LAYOUTS[f].l}</span></button>`).join('')}</div>
     <label class="fld">Ordine dei giocatori</label>
     <div class="seat-head"><div class="seatmap">${boardSvg(fam,n,seatLabel,1.4)}</div>
-      <div class="grow"><p class="small muted" style="margin:0 0 8px">${hg ? 'Ogni squadra siede dal lato della sua lettera.' : 'Il numero è il posto sulla mappa: si gira in senso orario, come l’ordine di turno.'}
+      <div class="grow"><p class="small muted" style="margin:0 0 8px">${hg ? 'Ogni squadra siede dal lato della sua lettera, ogni giocatore al suo numero sulla mappa.' : 'Il numero è il posto sulla mappa: si gira in senso orario, come l’ordine di turno.'}
         Trascina <b>≡</b> per cambiare l’ordine${hg ? ', oppure sorteggia le squadre' : ''}.</p>
         <button class="btn" id="shuf">${hg ? '🎲 Sorteggia squadre' : 'Posti a caso'}</button></div></div>`;
   if(hg){
@@ -1293,7 +1305,7 @@ function startGame(){
   S.lastGroup=gr.id;
   S.settings.layout=setup.layout;   // remembered for the next game
   S.current={id:uid(), format:setup.format, groupId:gr.id, start:Date.now(), startLife:setup.life, seats,
-    layout:layoutFam(setup.layout, setupUnits()), order:[...Array(setupUnits()).keys()],
+    layout:layoutFam(setup.layout, setupUnits()), order:[...Array(setupUnits()).keys()], flip:[false,false],
     teams: setup.format==='2hg' ? [{life:setup.life,poison:0,cmd:{}},{life:setup.life,poison:0,cmd:{}}] : null,
     firstRoll:null, outSeq:0, rules:{lethal:lethalFor(setup.life), hgCmdMode:S.settings.hgCmdMode}};
   save(true);
@@ -1449,7 +1461,13 @@ function drawBoard(){
 /* ---------- contenuto dei pannelli ---------- */
 function unitTarget(u){ return G.format==='2hg' ? G.teams[u] : G.seats[u]; }
 function lifePath(u){ return G.format==='2hg' ? ['teams',u,'life'] : ['seats',u,'life']; }
-function seatsOfUnit(u){ return G.format==='2hg' ? G.seats.map((s,i)=>i).filter(i=>G.seats[i].team===u) : [u]; }
+/* in 2v2 the two players of a team, left to right on their panel: G.flip[u] = they swapped places mid-game
+   (the seat index stays the same, since damage and counters are keyed by it) */
+function seatsOfUnit(u){
+  if(G.format!=='2hg') return [u];
+  const ss=G.seats.map((s,i)=>i).filter(i=>G.seats[i].team===u);
+  return arr(G.flip)[u] ? ss.reverse() : ss;
+}
 function unitOfSeat(i){ return G.format==='2hg' ? G.seats[i].team : i; }
 function cmdHostOf(i){ return (G.format==='2hg' && G.rules.hgCmdMode==='team') ? G.teams[G.seats[i].team].cmd : G.seats[i].cmd; }
 function maxCmd(i){ return Math.max(0,...Object.values(cmdHostOf(i))); }
@@ -1732,15 +1750,16 @@ function seatsSheet(){
 function paintGameSeating(box){
   const n=unitCount(), fam=layoutFam(G.layout,n), hg=G.format==='2hg', order=seatOrder();
   const opts=Object.keys(LAYOUTS).filter(f=>LAYOUTS[f].ok(n));
-  const label=(k,w,h,r)=>`<text class="n" font-size="${Math.min(w,h)*0.5}" transform="rotate(${-r})">${hg?(order[k]?'B':'A'):k+1}</text>`;
+  const label=(k,w,h,r)=>hg ? teamLabel(order[k]?'B':'A',k,w,h,r) : `<text class="n" font-size="${Math.min(w,h)*0.5}" transform="rotate(${-r})">${k+1}</text>`;
   const row=(u,k)=>{
     const ss=seatsOfUnit(u).map(i=>G.seats[i]), s=ss[0], art=s.commanders[0]?.art;
     const av = art ? `<div class="avatar" style="background-image:url('${esc(art)}')"></div>`
       : `<div class="avatar" style="background:${s.color}">${esc((hg?(u?'B':'A'):s.name||'?').slice(0,1).toUpperCase())}</div>`;
     const title = hg ? `Squadra ${u?'B':'A'}` : s.name;
-    const sub = hg ? ss.map(x=>x.name).join(' e ') : (s.deckLabel || 'nessun comandante');
+    const sub = hg ? ss.map((x,j)=>`<b>${2*k+j+1}</b> ${esc(x.name)}`).join(' · ') : esc(s.deckLabel || 'nessun comandante');
     return `<div class="slot" data-slot="${k}"><span class="num">${hg?(u?'B':'A'):k+1}</span>${av}
-      <span class="grow" style="text-align:left"><b>${esc(title)}</b>${!hg&&s.out?' <span class="tag">eliminato</span>':''}<br><span class="small muted">${esc(sub)}</span></span>
+      <span class="grow" style="text-align:left"><b>${esc(title)}</b>${!hg&&s.out?' <span class="tag">eliminato</span>':''}<br><span class="small muted">${sub}</span></span>
+      ${hg?`<button class="btn swap" data-flip="${u}" aria-label="Scambia di posto i due giocatori della squadra ${u?'B':'A'}">⇄</button>`:''}
       <span class="drag" aria-label="Trascina per cambiare posto"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg></span></div>`;
   };
   box.innerHTML=`<h2>Posti e disposizione</h2>
@@ -1748,11 +1767,13 @@ function paintGameSeating(box){
     <div class="lay-opts">${opts.map(f=>`<button data-lay="${f}" class="${f===fam?'on':''}" aria-pressed="${f===fam}">${boardSvg(f,n,personGlyph)}<span>${LAYOUTS[f].l}</span></button>`).join('')}</div>
     <label class="fld">Ordine dei giocatori</label>
     <div class="seat-head"><div class="seatmap">${boardSvg(fam,n,label,1.4)}</div>
-      <div class="grow"><p class="small muted" style="margin:0">${hg ? 'Ogni squadra siede dal lato della sua lettera. Trascina <b>≡</b> per scambiare i lati.'
+      <div class="grow"><p class="small muted" style="margin:0">${hg ? 'Ogni squadra siede dal lato della sua lettera, ogni giocatore al suo numero sulla mappa. Tocca <b>⇄</b> per scambiare di posto i due compagni, trascina <b>≡</b> per scambiare i lati delle squadre.'
         : 'Il numero è il posto sulla mappa: si gira in senso orario, come l’ordine di turno. Trascina <b>≡</b> per cambiare l’ordine.'}
         Il tavolo si aggiorna subito; vita, danni e segnalini restano a ogni giocatore.</p></div></div>
     ${order.map(row).join('')}`;
   box.querySelectorAll('[data-lay]').forEach(b=>b.onclick=()=>{ G.layout=b.dataset.lay; save(); drawBoard(); paintGameSeating(box); });
+  box.querySelectorAll('[data-flip]').forEach(b=>b.onclick=()=>{ const f=[0,1].map(u=>!!arr(G.flip)[u]), u=+b.dataset.flip;
+    f[u]=!f[u]; G.flip=f; save(); drawBoard(); paintGameSeating(box); });
   bindSeatDrag(box, (from,to)=>{ const o=[...order]; o.splice(to,0,o.splice(from,1)[0]); G.order=o; save(); drawBoard(); paintGameSeating(box); });
 }
 
