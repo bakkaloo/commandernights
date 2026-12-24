@@ -472,7 +472,7 @@ function migrate(s){
     // seat order on the board (added in 0.6): a permutation of the units, otherwise the original order
     const nu = s.current.format==='2hg' ? 2 : s.current.seats.length, o = arr(s.current.order);
     if(o.length!==nu || new Set(o).size!==nu || o.some(x=>!Number.isInteger(x) || x<0 || x>=nu)) s.current.order=[...Array(nu).keys()];
-    // 2v2: teams whose two players swapped places on the board (added in 0.9), otherwise the original order
+    // 2v2: teams whose two players swapped places on the board (added in 0.8.2), otherwise the original order
     s.current.flip = [0,1].map(u=>arr(s.current.flip)[u]===true);
     delete s.current.view;   // seat order/orientation from v0.3.0, replaced by the layout chosen at setup
   }
