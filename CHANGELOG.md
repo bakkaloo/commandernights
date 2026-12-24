@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.8.1 — 2026-12-24
+
 ### Added
 - The phone's back button (or back gesture) now works like the arrow at the top left: it returns to the previous page instead of leaving the app. It also closes the open window (game menu, "Consulta", player's details, confirmations…) and, from the table with nothing open, goes back to the home screen: the game stays saved and "Riprendi" reopens it. With nothing left to close, it leaves the app as before.
 
