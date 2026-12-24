@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- Game history for each deck: tap a deck in "Win rate per mazzo" or in a player's profile to open its page, with the commander's art, the win rate, the results of the last 20 games at a glance (V, place, S or =), the longest winning streak, the average place and every game grouped by month, showing the opponents' commanders and who won. Tap a game for its details. From a group it counts that group's games, from a profile all of them; decks deleted afterwards can be opened too from the group.
+
 ## v0.7.0 — 2026-12-23
 
 ### Added

@@ -87,9 +87,38 @@ table.rank td.pos{color:var(--gold);font-weight:800;text-align:center;width:28px
 .wr-deck{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 .wr-deck .grow{min-width:0}
 .wr-deck b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wr-bar{height:5px;border-radius:3px;background:var(--surface2);margin-top:5px;overflow:hidden}
+.wr-bar{display:block;height:5px;border-radius:3px;background:var(--surface2);margin-top:5px;overflow:hidden}
 .wr-bar i{display:block;height:100%;background:var(--gold)}
 .wr-pct{font-weight:800;min-width:44px;text-align:right}
+button.wr-deck{width:100%;text-align:left}
+button.wr-deck svg.chev{width:1.1rem;height:1.1rem;margin:0 -4px 0 -6px}
+.deck-open{display:flex;align-items:center;gap:12px;flex:1;min-width:0;text-align:left}
+/* deck page: commander art on top, one tile per recent game, then the games by month */
+.dk-hero{position:relative;border-radius:14px;overflow:hidden;border:1px solid var(--line);margin-bottom:12px;min-height:190px;display:flex;align-items:flex-end;
+  background:var(--surface2) center 25%/cover}
+.dk-hero::before{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(14,15,20,.05) 15%,rgba(14,15,20,.93) 82%)}
+.dk-hero .row{position:relative;width:100%;padding:14px;align-items:flex-end}
+.dk-hero h2{margin:0 0 5px;font-size:1.2rem;line-height:1.2;overflow-wrap:anywhere}
+.dk-pct{text-align:right;line-height:1.15}
+.dk-pct b{display:block;font-size:1.9rem;color:var(--gold)}
+.dk-form{display:grid;grid-template-columns:repeat(10,1fr);gap:5px}
+.dk-res{display:flex;align-items:center;justify-content:center;border-radius:8px;font-weight:800;background:var(--surface2);color:var(--muted);border:1px solid transparent}
+.dk-form .dk-res{min-width:0;height:34px;font-size:.82rem}
+.dk-res.win{background:var(--gold);color:#1b1406}
+.dk-res.draw{background:none;border-color:var(--blue);color:var(--blue)}
+.dk-month{margin:14px 0 2px;font-size:.76rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--gold);display:flex}
+.dk-month:first-of-type{margin-top:0}
+.dk-month span{color:var(--muted);margin-left:auto;font-weight:600;text-transform:none;letter-spacing:0}
+.dk-game{display:flex;gap:12px;width:100%;text-align:left;padding:11px 0;border-bottom:1px solid var(--line)}
+.dk-game:last-child{border-bottom:0}
+.dk-game>.dk-res{flex:none;width:40px;height:40px;border-radius:10px;font-size:1.02rem}
+.dk-foes{display:flex;align-items:flex-start;gap:8px;margin-top:7px}
+.dk-foe{flex:0 1 52px;min-width:0;text-align:center;font-size:.76rem;color:var(--muted)}
+.dk-foe .avatar{width:36px;max-width:100%;height:auto;aspect-ratio:1;border-radius:10px;font-size:.85rem;margin:0 auto 3px}
+.dk-foe.win{color:var(--gold);font-weight:700}
+.dk-foe.win .avatar{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--gold)}
+.dk-foe span:last-child{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dk-vs{flex:none;line-height:36px;font-size:.76rem;color:var(--muted)}
 .empty{text-align:center;color:var(--muted);padding:28px 10px}
 .slot{display:flex;align-items:center;gap:10px;padding:8px;border-radius:12px;background:var(--bg);border:1px solid var(--line);margin-bottom:8px}
 .slot .num{width:22px;text-align:center;color:var(--muted);font-weight:700}
@@ -957,6 +986,7 @@ function render(){
   if(top){
     if(top.v==='profilo') viewProfile(v, top.id);
     else if(top.v==='gruppo') viewGroup(v, top.id);
+    else if(top.v==='mazzo') viewDeck(v, top);
     else if(top.v==='impostazioni') viewSettings(v);
   } else {
     (({partita:viewHome, gruppi:viewGroups, giocatori:viewPlayers})[nav.tab] || viewHome)(v);
@@ -1800,6 +1830,8 @@ const fmtPts = x => (Math.round(x*10)/10).toLocaleString('it-IT');
 /* "3°", or "3° =" when someone else finished at the same place */
 const placeLabel = (g,s) => s.place+'°'+(g.seats.filter(x=>x.place===s.place).length>1?' =':'');
 const RANK_NOTE = `<p class="small muted">Pt = avversari battuti. TCT: 1° su 4 = 3 punti, 2° = 2, 3° = 1, ultimo = 0. Chi esce nello stesso momento finisce a pari merito e si divide i punti di quelle posizioni (3° e 4° insieme = 0,5 a testa; i primi a pari merito pareggiano). 1v1: chi vince prende 1 punto. 2v2: la squadra vincente prende 2 punti a testa. Pareggio di tutta la partita: 0 punti. P = partite, V = vittorie, Pa = pareggi. Gli ospiti non entrano in classifica.</p>`;
+/* the deck a seat played, as a key that also covers decks not saved in the profile */
+const seatDeckKey = s => s.deckId || (s.commanders&&s.commanders.length ? 'c:'+s.commanders.join(' + ') : '-');
 /* win rate of each registered player, split by the deck played. Games keep deckId, deckLabel and the commander names,
    so a deck deleted (or renamed) later still shows up, with the name it had in its last game. */
 function deckWinRates(f){
@@ -1807,7 +1839,7 @@ function deckWinRates(f){
   gamesWhere(f).forEach(g=>g.seats.forEach(s=>{ if(!s.pid||!player(s.pid)) return;
     const x=m[s.pid] ||= {pid:s.pid,games:0,wins:0,draws:0,decks:{}};
     x.games++; if(s.won) x.wins++; if(s.draw) x.draws++;
-    const key = s.deckId || (s.commanders&&s.commanders.length ? 'c:'+s.commanders.join(' + ') : '-');
+    const key = seatDeckKey(s);
     const d = x.decks[key] ||= {key,deckId:s.deckId||null,label:'',art:'',games:0,wins:0,draws:0,last:''};
     d.games++; if(s.won) d.wins++; if(s.draw) d.draws++;
     if(g.date>=d.last){ d.last=g.date; d.label=s.deckLabel||(s.commanders||[]).join(' + '); d.art=s.art||''; } }));
@@ -1826,10 +1858,10 @@ function winRateView(f){
   return st.map(x=>{ const p=player(x.pid);
     return `<div class="card"><div class="wr-head" data-p="${x.pid}">${avatarHtml(p,'sm')}<b class="grow">${esc(p.name)}</b>
       <span class="small muted">${x.wins}/${x.games} vinte</span><span class="wr-pct">${pc(x)}%</span></div>
-      ${x.decks.map(d=>`<div class="wr-deck"><div class="avatar sm" style="${d.art?`background-image:url('${esc(d.art)}')`:'background:#444'}"></div>
+      ${x.decks.map(d=>`<button class="wr-deck" data-dp="${x.pid}" data-dk="${esc(d.key)}"><div class="avatar sm" style="${d.art?`background-image:url('${esc(d.art)}')`:'background:#444'}"></div>
         <span class="grow"><b>${esc(d.label||'Mazzo')}</b><span class="small muted">${d.ci&&d.ci.length?pips(d.ci)+' ':''}${d.games} ${d.games===1?'partita':'partite'} · ${d.wins} ${d.wins===1?'vinta':'vinte'}${d.draws?` · ${d.draws} ${d.draws===1?'pareggio':'pareggi'}`:''}${d.deckId&&!p.decks.some(k=>k.id===d.deckId)?' · eliminato':''}</span>
-        <div class="wr-bar"><i style="width:${pc(d)}%"></i></div></span><span class="wr-pct">${pc(d)}%</span></div>`).join('')}</div>`; }).join('')
-    + `<p class="small muted">% di vittorie sulle partite giocate con ogni mazzo, nel formato scelto sopra. I pareggi non contano come vittorie. Gli ospiti non sono inclusi.</p>`;
+        <span class="wr-bar"><i style="width:${pc(d)}%"></i></span></span><span class="wr-pct">${pc(d)}%</span>${CHEVRON}</button>`).join('')}</div>`; }).join('')
+    + `<p class="small muted">Tocca un mazzo per vedere le sue partite. % di vittorie sulle partite giocate con ogni mazzo, nel formato scelto sopra. I pareggi non contano come vittorie. Gli ospiti non sono inclusi.</p>`;
 }
 function historyItem(g,focusPid){
   const me = focusPid ? g.seats.find(s=>s.pid===focusPid) : null;
@@ -1856,6 +1888,54 @@ function gameDetail(id){
     <button class="btn danger block" style="margin-top:12px" data-del>Elimina partita</button>`,(el,close)=>{
     el.querySelector('[data-del]').onclick=()=>{ close(); confirm3('questa partita','La classifica verrà ricalcolata senza di lei.',()=>{ S.games=S.games.filter(x=>x.id!==id); save(true); render(); toast('Partita eliminata'); }); };
   });
+}
+
+/* =========================================================
+   Pagina del mazzo: andamento e storico
+   ========================================================= */
+/* top = {pid, key: see seatDeckKey, groupId: only that group's games (null = all), format} */
+function openDeck(pid, key, groupId, format){ push({v:'mazzo', id:pid+':'+key, pid, key, groupId:groupId||null, format:format||'all'}); }
+function viewDeck(v,top){
+  const p=player(top.pid), cur=p && p.decks.find(d=>d.id===top.key);
+  const mine=g=>g.seats.find(s=>s.pid===top.pid && seatDeckKey(s)===top.key);
+  const inScope=p ? gamesWhere({groupId:top.groupId}).filter(mine) : [];
+  if(!p || (!cur && !inScope.length)){ nav.stack.pop(); return render(); }   // deleted meanwhile (here or by the shared save)
+  const formats=['1v1','ffa','2hg'].filter(f=>inScope.some(g=>g.format===f));
+  if(formats.length<2) top.format='all';   // no filter shown: nothing to choose
+  const list=inScope.filter(g=>top.format==='all'||g.format===top.format)
+    .sort((a,b)=>String(b.date).localeCompare(String(a.date))).map(g=>({g, me:mine(g)}));   // newest first
+  const all=[...inScope].sort((a,b)=>String(b.date).localeCompare(String(a.date))), last=all.length?mine(all[0]):null;
+  const label = cur ? deckLabel(cur) : top.key==='-' ? 'Senza comandante' : last.deckLabel||last.commanders.join(' + ')||'Mazzo';
+  const art = (cur && deckArt(cur)) || (last && last.art) || '';
+  setTitle(label);
+  const n=list.length, wins=list.filter(x=>x.me.won).length, draws=list.filter(x=>x.me.draw).length;
+  const placed=list.filter(x=>x.g.format==='ffa'&&x.me.place), dealt=list.reduce((t,x)=>t+(x.me.cmdDealt||0),0);
+  let streak=0, best=0; list.forEach(x=>{ streak=x.me.won?streak+1:0; best=Math.max(best,streak); });
+  const dec=x=>x.toLocaleString('it-IT',{maximumFractionDigits:1});
+  const res=(g,me)=>me.won?['win','V','Vittoria']:me.draw?['draw','=','Pareggio']:g.format==='ffa'&&me.place?['',me.place+'°',me.place+'° posto']:['','S','Sconfitta'];
+  const day=g=>new Date(g.date).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short'});
+  const month=g=>new Date(g.date).toLocaleDateString('it-IT',{month:'long',year:'numeric'});
+  const foe=s=>`<span class="dk-foe ${s.won?'win':''}"><span class="avatar" style="${s.art?`background-image:url('${esc(s.art)}')`:`background:${player(s.pid)?.color||'#444'}`}">${s.art?'':esc((s.name||'?').slice(0,1).toUpperCase())}</span><span>${esc(s.name)}</span></span>`;
+  const row=({g,me})=>{ const [c,t,full]=res(g,me), others=g.seats.filter(s=>s!==me).sort((a,b)=>(a.place||9)-(b.place||9));
+    const mates=g.format==='2hg'?others.filter(s=>s.team===me.team):[], foes=others.filter(s=>!mates.includes(s));
+    return `<button class="dk-game" data-game="${g.id}"><span class="dk-res ${c}" aria-label="${full}">${t}</span><span class="grow">
+      <span class="small muted">${day(g)} · ${g.format==='2hg'?'2v2':g.format==='1v1'?'1v1':g.seats.length+' giocatori'} · ${fmtDur(g.durMs)}</span>
+      <span class="dk-foes">${mates.length?`<span class="dk-vs">con</span>${mates.map(foe).join('')}`:''}<span class="dk-vs">vs</span>${foes.map(foe).join('')}</span></span></button>`; };
+  const months=[]; list.forEach(x=>{ const m=month(x.g); if(months.at(-1)?.m!==m) months.push({m,items:[]}); months.at(-1).items.push(x); });
+  const recent=list.slice(0,20).reverse();
+  v.innerHTML=`<div class="dk-hero" style="${art?`background-image:url('${esc(art)}')`:''}"><div class="row"><div class="grow"><h2>${esc(label)}</h2>
+      ${cur?pips(deckCI(cur))+' ':''}<span class="small muted">di ${esc(p.name)}${top.groupId?' · '+esc(group(top.groupId)?.name||''):''}${!cur&&last.deckId?' · eliminato':''}</span></div>
+      ${n?`<div class="dk-pct"><b>${Math.round(100*wins/n)}%</b><span class="small muted">${wins}/${n} vinte</span></div>`:''}</div></div>
+    ${formats.length>1?`<div class="seg" style="margin-bottom:12px" id="df">${['all',...formats].map(f=>`<button data-f="${f}" class="${top.format===f?'on':''}">${f==='all'?'Tutte':f==='ffa'?'TCT':f==='2hg'?'2v2':'1v1'}</button>`).join('')}</div>`:''}
+    ${n?`<div class="card"><h2>Andamento</h2><div class="dk-form">${recent.map(({g,me})=>{ const [c,t,full]=res(g,me); return `<button class="dk-res ${c}" data-game="${g.id}" aria-label="${full}, ${day(g)}">${t}</button>`; }).join('')}</div>
+      <p class="small muted" style="margin:8px 0 0">${n>20?'Ultime 20 partite, dalla':'Dalla'} più vecchia alla più recente.<br>V vittoria · S sconfitta · = pareggio</p>
+      <div class="statgrid" style="grid-template-columns:1fr 1fr"><div class="stat"><b>${best}</b><span>vittorie di fila (record)</span></div><div class="stat"><b>${draws}</b><span>${draws===1?'pareggio':'pareggi'}</span></div>
+        <div class="stat"><b>${placed.length?dec(placed.reduce((t,x)=>t+x.me.place,0)/placed.length):'–'}</b><span>pos. media (TCT)</span></div><div class="stat"><b>${dec(dealt/n)}</b><span>danno comandante a partita</span></div></div></div>
+    <div class="card"><h2>Storico partite</h2>${months.map(({m,items})=>{ const w=items.filter(x=>x.me.won).length;
+      return `<div class="dk-month">${m}<span>${w}/${items.length} vinte</span></div>${items.map(row).join('')}`; }).join('')}</div>`
+    :`<div class="card"><div class="empty">Nessuna partita con questo mazzo${top.format!=='all'?' in questo formato':''}.</div></div>`}`;
+  v.querySelectorAll('#df button').forEach(b=>b.onclick=()=>{ top.format=b.dataset.f; render(); });
+  bindHistory(v);
 }
 
 /* =========================================================
@@ -1900,6 +1980,7 @@ function viewGroup(v,id){
   v.querySelectorAll('#gf button').forEach(b=>b.onclick=()=>{ groupFilter=b.dataset.f; render(); });
   v.querySelectorAll('#gt button').forEach(b=>b.onclick=()=>{ groupTab=b.dataset.t; render(); });
   v.querySelectorAll('tr[data-p],.wr-head[data-p]').forEach(r=>r.onclick=()=>push({v:'profilo',id:r.dataset.p}));
+  v.querySelectorAll('[data-dk]').forEach(b=>b.onclick=()=>openDeck(b.dataset.dp, b.dataset.dk, id, groupFilter));
   if(groupTab==='wr') return;
   bindHistory(v);
   v.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ gr.members=gr.members.filter(x=>x!==b.dataset.rm); save(true); render(); });
@@ -1957,15 +2038,16 @@ function viewProfile(v,id){
         <div class="stat"><b>${fmtPts(st.points)}</b><span>punti</span></div><div class="stat"><b>${st.placed?(st.placeSum/st.placed).toFixed(1):'–'}</b><span>pos. media</span></div>
         <div class="stat"><b>${st.dealt}</b><span>danno comandante inflitto</span></div><div class="stat"><b>${st.games?(st.dealt/st.games).toFixed(1):'0'}</b><span>inflitto a partita</span></div>
       </div></div>
-    <div class="card"><h2>Mazzi</h2>${p.decks.length?p.decks.map(d=>{ const x=deckStat(d); return `<div class="list-item">
+    <div class="card"><h2>Mazzi</h2>${p.decks.length?p.decks.map(d=>{ const x=deckStat(d); return `<div class="list-item"><button class="deck-open" data-dk="${d.id}">
         <div class="avatar" style="${deckArt(d)?`background-image:url('${esc(deckArt(d))}')`:'background:#444'}"></div>
-        <span class="grow"><b>${esc(deckLabel(d))}</b><br>${pips(deckCI(d))} ${d.bracket?`<span class="tag">Bracket ${d.bracket}</span>`:''} <span class="small muted">${x.g?`${x.w}/${x.g} vinte · ⚔ ${x.dl}`:'mai giocato'}</span></span>
+        <span class="grow"><b>${esc(deckLabel(d))}</b><br>${pips(deckCI(d))} ${d.bracket?`<span class="tag">Bracket ${d.bracket}</span>`:''} <span class="small muted">${x.g?`${x.w}/${x.g} vinte · ⚔ ${x.dl}`:'mai giocato'}</span></span>${CHEVRON}</button>
         <button class="btn" data-ed="${d.id}">⋯</button></div>`; }).join(''):'<p class="muted small">Nessun mazzo.</p>'}
       <button class="btn block" style="margin-top:8px" id="addD">+ Aggiungi mazzo</button></div>
     <div class="card"><h2>Storico partite</h2>${games.length?games.map(g=>historyItem(g,id)).join(''):'<p class="muted small">Ancora nessuna partita.</p>'}</div>
     <button class="btn danger block" id="del">Elimina giocatore</button>`;
   $('#edit').onclick=()=>editPlayer(p);
   $('#addD').onclick=()=>commanderPicker(cmds=>{ const d={id:uid(),name:'',commanders:cmds,bracket:null}; p.decks.push(d); save(true); editDeck(p,d); });
+  v.querySelectorAll('[data-dk]').forEach(b=>b.onclick=()=>openDeck(id, b.dataset.dk));
   v.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>editDeck(p,p.decks.find(d=>d.id===b.dataset.ed)));
   bindHistory(v);
   $('#del').onclick=()=>confirm3(`il profilo di ${p.name}`,'Le partite già giocate restano nello storico, con il suo nome come ospite.',()=>{
