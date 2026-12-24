@@ -968,6 +968,38 @@ $('#settingsBtn').onclick=()=>{ nav.stack=[{v:'impostazioni'}]; render(); };
 function push(v){ nav.stack.push(v); render(); }
 function setTitle(t){ $('#title').textContent=t; }
 
+/* Phone back button / gesture: the browser history holds one entry for each thing that can be closed (pages
+   with the back arrow, the game table, open windows, the card open in "Consulta"), so "back" closes the top
+   one and leaves the app only when nothing is open. The entries carry just their depth: the app closes and
+   opens things as usual, then syncHistory() adds or drops entries to match. */
+const cardBackBtn = () => $('#layer [data-back]');
+function uiDepth(){ return nav.stack.length + (G?1:0) + $('#layer').children.length + (cardBackBtn()?1:0); }
+function goBack(){
+  const top=$('#layer').lastElementChild;
+  if(top) (cardBackBtn() || top).click();   // a click on the backdrop closes the window
+  else if(G){ stopHold(); closeGame(); }
+  else { nav.stack.pop(); render(); }
+}
+const histDepth = () => history.state?.cnDepth || 0;
+let histQueued=false, histMoving=false;   // moving = our own history.go() is on its way, its popstate closes nothing
+function syncHistory(){
+  if(histQueued) return;
+  histQueued=true;
+  queueMicrotask(()=>{   // once per action: closing a window and opening another leaves the history as it is
+    histQueued=false;
+    if(histMoving) return;
+    const want=uiDepth(); let have=histDepth();
+    if(have>want){ histMoving=true; history.go(want-have); }
+    else while(have<want) history.pushState({cnDepth:++have}, '');
+  });
+}
+window.addEventListener('popstate',()=>{
+  if(histMoving) histMoving=false;
+  else for(let n=uiDepth()-histDepth(); n>0 && uiDepth()>histDepth(); n--) goBack();
+  syncHistory();
+});
+new MutationObserver(syncHistory).observe($('#layer'), {childList:true});
+
 /* Scroll position: kept when the same page is redrawn (a choice, a stepper, a filter…), back to the top when
    another page opens, and restored when going back to a previous page. */
 let lastViewKey=null, renderSeq=0;
@@ -992,6 +1024,7 @@ function render(){
     (({partita:viewHome, gruppi:viewGroups, giocatori:viewPlayers})[nav.tab] || viewHome)(v);
   }
   if(seq===renderSeq) main.scrollTop=target;   // skip if the view already redirected with its own render()
+  syncHistory();
 }
 
 /* =========================================================
@@ -1274,7 +1307,8 @@ function openGame(fresh){
   drawBoard();
   watchBoard(true);
   requestWake();
-  if(fresh) setTimeout(askFirstRoll,250);
+  syncHistory();
+  if(fresh) setTimeout(()=>{ if(G) askFirstRoll(); },250);
 }
 function closeGame(){
   $('#game').classList.add('hidden'); watchBoard(false);
@@ -2219,6 +2253,7 @@ function consultSheet(){
       q.oninput=()=>{ kwQuery=q.value.trim(); body.querySelector('#kwl').innerHTML=keywordsHtml(); };
     }
     body.scrollTop=CONSULT.scroll[v]||0;
+    syncHistory();
   };
   $('#layer').appendChild(bg);
   draw();

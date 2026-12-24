@@ -11,7 +11,7 @@
 
 Da valutare dopo la 1.0 (in ordine di utilità):
 
-- [ ] **Tasto indietro Android**: integrare la navigazione con la History API (`pushState`/`popstate`) così il tasto indietro chiude il pannello o il foglio aperto (menu della partita, Consulta, dettagli del giocatore…) o torna alla schermata precedente, invece di uscire dall'app.
+- [x] **Tasto indietro Android**: *(fatto)* integrare la navigazione con la History API (`pushState`/`popstate`) così il tasto indietro chiude il pannello o il foglio aperto (menu della partita, Consulta, dettagli del giocatore…) o torna alla schermata precedente, invece di uscire dall'app.
 - [ ] **Annulla ultima modifica**: log delle ultime modifiche (es. "Marco −7, 21:14") con pulsante Annulla.
 - [ ] **Proposta di eliminazione**: quando compare "☠ vita a 0" / "16 da comandante" / veleno letale, chiedere "Eliminare X?" invece di farlo a mano dai dettagli del giocatore.
 - [ ] **Turni**: indicatore del giocatore di turno + contatore turni, seguendo l'ordine dei posti (anche quello cambiato in "Posti e disposizione").
